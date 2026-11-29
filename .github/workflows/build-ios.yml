@@ -1,6 +1,17 @@
 name: Build VYRO iOS Simulator App
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.json'
+      - 'vite.config.js'
+      - 'scripts/**'
+      - '.github/workflows/build-ios.yml'
   workflow_dispatch:
 
 permissions:
