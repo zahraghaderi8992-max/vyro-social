@@ -94,7 +94,7 @@ export default {
    service: "Vyro Independent AI Engine",
    status: "online",
    provider: "Cloudflare Workers AI",
-   services: ["assistant", "support", "code", "status", "image-generation"],
+   services: ["assistant", "support", "code", "image-generation"],
    models: {
     free: "@cf/meta/llama-3.2-3b-instruct",
     plus: "@cf/meta/llama-3.1-8b-instruct-fast",
@@ -228,6 +228,10 @@ export default {
      "src/modules/chat/chatRepository.js",
      "cloudflare/vyro-ai-engine.js",
      "supabase/functions/vyro-ai/index.ts",
+     "src/components/AnonymousSupport.jsx",
+     "supabase/functions/anonymous-support/index.ts",
+     "supabase/migrations/20261129190000_anonymous_admin_support_inbox.sql",
+     "supabase/migrations/20261129191000_anonymous_support_owner_mapping_public_hidden.sql",
      "supabase/migrations/20261126110000_vyro_intelligence_services_and_quotas.sql"
     ];
     try {
