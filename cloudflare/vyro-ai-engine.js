@@ -232,6 +232,8 @@ export default {
      "supabase/functions/anonymous-support/index.ts",
      "supabase/migrations/20261129190000_anonymous_admin_support_inbox.sql",
      "supabase/migrations/20261129191000_anonymous_support_owner_mapping_public_hidden.sql",
+     "supabase/migrations/20261129192000_anonymous_support_service_role_policy.sql",
+     "supabase/migrations/20261129193000_explore_owner_admin_content_management.sql",
      "supabase/migrations/20261126110000_vyro_intelligence_services_and_quotas.sql"
     ];
     try {
