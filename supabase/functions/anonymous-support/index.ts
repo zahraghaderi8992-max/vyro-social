@@ -5,7 +5,7 @@ const reply = (body: unknown, status=200) => new Response(JSON.stringify(body),{
 Deno.serve(async (req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  if(req.method!=="POST")return reply({error:"Method not allowed"},405);
- const authorization=req.headers.get("Authorization")||"", token=authorization.replace(/^Bearer\\s+/i,""), apiKey=req.headers.get("apikey")||"";
+ const authorization=req.headers.get("Authorization")||"", token=authorization.replace(/^Bearer\s+/i,""), apiKey=req.headers.get("apikey")||"";
  if(!token||!apiKey)return reply({error:"Authentication required"},401);
  const url=Deno.env.get("SUPABASE_URL"), anonKey=Deno.env.get("SUPABASE_ANON_KEY"), serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  if(!url||!anonKey||!serviceKey)return reply({error:"Support service is not configured"},503);
