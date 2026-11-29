@@ -1,0 +1,60 @@
+name: Build VYRO iOS Simulator App
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vyro-ios-simulator
+  cancel-in-progress: true
+
+jobs:
+  build-ios-simulator:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Sync shared VYRO version metadata
+        run: npm run version:sync
+      - name: Build web app
+        env:
+          VITE_SUPABASE_URL: https://vyro-ai-engine.vyro-social.workers.dev/supabase
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY_IOS }}
+          VITE_VYRO_OTP_AUTH_UI_ENABLED: ${{ vars.VITE_VYRO_OTP_AUTH_UI_ENABLED }}
+        run: npm run build
+      - name: Add iOS platform
+        run: npx cap add ios
+      - name: Sync Capacitor
+        run: npx cap sync ios
+      - name: Synchronize iOS marketing/build versions
+        run: npm run version:sync
+      - name: Build iOS Simulator app
+        run: |
+          VYRO_VERSION=$(node -p "require('./package.json').version")
+          xcodebuild -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -sdk iphonesimulator \
+            -configuration Release \
+            -derivedDataPath build/ios \
+            MARKETING_VERSION="$VYRO_VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package simulator app
+        run: |
+          cd build/ios/Build/Products/Release-iphonesimulator
+          ditto -c -k --sequesterRsrc --keepParent App.app "$GITHUB_WORKSPACE/vyro-ios-simulator.zip"
+      - name: Upload iOS simulator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyro-ios-simulator-app
+          path: vyro-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 14
