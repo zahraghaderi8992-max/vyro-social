@@ -1757,3 +1757,11 @@ input[type=file]{
 .anonymous-support-reply-compose{display:grid;gap:8px}
 .anonymous-support-reply-compose .primary-btn{justify-self:start}
 @media(max-width:600px){.anonymous-support-head{align-items:flex-start}.anonymous-support-item-head{align-items:flex-start;flex-direction:column}.anonymous-support-compose-foot{align-items:flex-end}}
+
+
+/* Owner and admin moderation controls in Explore */
+.feed-post-owner-actions,.story-owner-actions{display:flex;align-items:center;gap:7px;margin:6px 0}
+.feed-post-owner-actions button,.story-owner-actions button{border:1px solid rgba(255,215,0,.2);border-radius:9px;background:rgba(255,215,0,.06);color:#ffd700;padding:6px 11px;font-size:11px}
+.feed-post-owner-actions button:last-child,.story-owner-actions button:last-child{border-color:rgba(255,90,90,.2);color:#ff8a8a;background:rgba(255,70,70,.06)}
+.explore-edit-modal textarea{width:100%;min-height:110px;resize:vertical;border:1px solid rgba(255,215,0,.2);border-radius:12px;background:rgba(0,0,0,.32);color:#fff;padding:12px;outline:none}
+.explore-edit-modal .publish-btn{margin-top:8px}
