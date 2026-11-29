@@ -115,3 +115,86 @@
 @media(prefers-reduced-motion:reduce){
   .nav-item,.mobile-nav button,.settings-menu-item{transition:none!important}
 }
+
+
+/* VYRO navigation recovery: keep the full bottom bar visible on mobile and desktop.
+   The shell must not clip a fixed descendant; reserve space so page content stays reachable. */
+.app-shell{
+  overflow:visible!important;
+  padding-bottom:calc(82px + env(safe-area-inset-bottom))!important;
+}
+.mobile-nav{
+  position:fixed!important;
+  inset:auto 0 0 0!important;
+  z-index:1000!important;
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  justify-content:space-evenly!important;
+  gap:2px!important;
+  width:100%!important;
+  max-width:none!important;
+  min-width:0!important;
+  height:calc(68px + env(safe-area-inset-bottom))!important;
+  min-height:calc(68px + env(safe-area-inset-bottom))!important;
+  margin:0!important;
+  padding:6px max(6px,env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-right))!important;
+  box-sizing:border-box!important;
+  overflow:hidden!important;
+  border-radius:18px 18px 0 0!important;
+  border-bottom:0!important;
+  transform:none!important;
+}
+.mobile-nav button{
+  display:flex!important;
+  flex:1 1 0!important;
+  align-items:center!important;
+  justify-content:center!important;
+  flex-direction:column!important;
+  min-width:0!important;
+  max-width:none!important;
+  min-height:48px!important;
+  height:100%!important;
+  padding:4px 1px!important;
+  margin:0!important;
+  gap:4px!important;
+  overflow:hidden!important;
+  white-space:nowrap!important;
+}
+.mobile-nav button svg{
+  display:block!important;
+  flex:0 0 auto!important;
+  width:20px!important;
+  height:20px!important;
+}
+.mobile-nav button small{
+  display:block!important;
+  max-width:100%!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  font-size:clamp(8px,2.4vw,10px)!important;
+  line-height:1.15!important;
+}
+.feed{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
+@media(max-width:700px){
+  html,body,#root{min-height:100%;overflow-x:hidden!important}
+  .app-shell{
+    height:100dvh!important;
+    min-height:100dvh!important;
+    overflow:visible!important;
+    padding-bottom:calc(78px + env(safe-area-inset-bottom))!important;
+  }
+  .mobile-nav{left:0!important;right:0!important;bottom:0!important}
+}
+@media(min-width:701px){
+  .mobile-nav{display:flex!important}
+  .mobile-nav button{max-width:180px!important}
+  .app-shell{padding-bottom:90px!important}
+}
+@supports(padding:max(0px)){
+  .mobile-nav{
+    padding-left:max(8px,env(safe-area-inset-left))!important;
+    padding-right:max(8px,env(safe-area-inset-right))!important;
+  }
+}
