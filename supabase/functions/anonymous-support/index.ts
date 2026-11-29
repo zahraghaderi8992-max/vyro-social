@@ -22,16 +22,16 @@ Deno.serve(async (req:Request)=>{
    const allowed=["general","account","security","bug","suggestion"];
    const category=allowed.includes(String(body.category))?String(body.category):"general";
    if(content.length<1||content.length>4000)return reply({error:"پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد."},400);
-   const {count,error:rateError}=await admin.schema("private").from("anonymous_support_message_owners").select("message_id",{count:"exact",head:true}).eq("user_id",user.id).gte("created_at",new Date(Date.now()-3600000).toISOString());
+   const {count,error:rateError}=await admin.from("anonymous_support_message_owners").select("message_id",{count:"exact",head:true}).eq("user_id",user.id).gte("created_at",new Date(Date.now()-3600000).toISOString());
    if(rateError)throw rateError;if((count||0)>=5)return reply({error:"در هر ساعت حداکثر ۵ پیام پشتیبانی می‌توانی ارسال کنی."},429);
    const {data:message,error:insertError}=await admin.from("anonymous_support_messages").insert({content,category}).select("id,content,category,status,admin_reply,created_at,replied_at").single();
    if(insertError||!message)throw insertError||new Error("Could not create support message");
-   const {error:ownerError}=await admin.schema("private").from("anonymous_support_message_owners").insert({message_id:message.id,user_id:user.id});
+   const {error:ownerError}=await admin.from("anonymous_support_message_owners").insert({message_id:message.id,user_id:user.id});
    if(ownerError){await admin.from("anonymous_support_messages").delete().eq("id",message.id);throw ownerError}
    return reply({ok:true,message});
   }
   if(action==="list"){
-   const {data:owned,error:ownerError}=await admin.schema("private").from("anonymous_support_message_owners").select("message_id,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(100);
+   const {data:owned,error:ownerError}=await admin.from("anonymous_support_message_owners").select("message_id,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(100);
    if(ownerError)throw ownerError;const ids=(owned||[]).map((row:any)=>row.message_id);if(!ids.length)return reply({ok:true,items:[]});
    const {data:items,error}=await admin.from("anonymous_support_messages").select("id,content,category,status,admin_reply,created_at,replied_at").in("id",ids).order("created_at",{ascending:false});
    if(error)throw error;return reply({ok:true,items:items||[]});
