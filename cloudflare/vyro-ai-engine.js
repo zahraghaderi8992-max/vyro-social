@@ -118,36 +118,43 @@ export default {
    if (!verify.ok) return json({ error: "نشست ورود معتبر نیست؛ دوباره وارد حساب وایرو شو." }, 401);
    const user = await verify.json();
    const body = await request.json();
-   const service = ["assistant", "support", "code", "status"].includes(body && body.service) ? body.service : "assistant";
+   const requestedService = ["assistant", "support", "code", "status"].includes(body && body.service) ? body.service : "assistant";
+   const service = requestedService === "status" ? "code" : requestedService;
    const imagePrompt = typeof body.imagePrompt === "string" ? body.imagePrompt.trim().slice(0, 1800) : "";
    const kind = imagePrompt ? "image" : (body.attachment ? "upload" : "message");
    const quotaService = service;
 
-   const quotaResponse = await fetch(supabaseUrl + "/rest/v1/rpc/vyro_consume_ai_quota", {
-    method: "POST",
-    headers: {
-     "apikey": apiKey,
-     "Authorization": auth,
-     "Content-Type": "application/json"
-    },
-    body: JSON.stringify({ p_service: quotaService, p_kind: kind })
+   // Read the server-owned profile role. A client cannot grant itself owner privileges.
+   const profileResponse = await fetch(supabaseUrl + "/rest/v1/profiles?id=eq." + encodeURIComponent(user.id) + "&select=role", {
+    headers: { "apikey": apiKey, "Authorization": auth, "Accept": "application/json" }
    });
-   if (!quotaResponse.ok) {
-    const detail = await quotaResponse.text();
-    console.error("Vyro quota check failed", quotaResponse.status, detail.slice(0, 180));
-    return json({ error: "بررسی سهمیه هوش مصنوعی انجام نشد. کمی بعد دوباره تلاش کن.", code: "QUOTA_CHECK_FAILED" }, 503);
+   let profileRole = "user";
+   if (profileResponse.ok) {
+    const profileRows = await profileResponse.json();
+    if (Array.isArray(profileRows) && profileRows[0] && typeof profileRows[0].role === "string") profileRole = profileRows[0].role;
    }
-   const quota = await quotaResponse.json();
-   if (!quota || quota.allowed !== true) {
-    return json({
-     error: "سهمیه روزانه این بخش به پایان رسیده است.",
-     code: "AI_QUOTA_EXCEEDED",
-     quota: quota || null
-    }, 429);
-   }
-
+   const isOwner = profileRole === "owner";
    const rawTier = String(user && user.app_metadata && user.app_metadata.vyro_tier || "free").toLowerCase();
-   const tier = rawTier === "pro" ? "plus" : (rawTier === "proplus" || rawTier === "plus" ? rawTier : "free");
+   const tier = isOwner ? "proplus" : (rawTier === "pro" || rawTier === "proplus" ? "proplus" : rawTier === "plus" ? "plus" : "free");
+   let quota;
+   if (isOwner) {
+    quota = { allowed: true, tier: "owner", unlimited: true, limit: null, used: 0, remaining: null };
+   } else {
+    const quotaResponse = await fetch(supabaseUrl + "/rest/v1/rpc/vyro_consume_ai_quota", {
+     method: "POST",
+     headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json" },
+     body: JSON.stringify({ p_service: quotaService, p_kind: kind })
+    });
+    if (!quotaResponse.ok) {
+     const detail = await quotaResponse.text();
+     console.error("Vyro quota check failed", quotaResponse.status, detail.slice(0, 180));
+     return json({ error: "بررسی سهمیه هوش مصنوعی انجام نشد. کمی بعد دوباره تلاش کن.", code: "QUOTA_CHECK_FAILED" }, 503);
+    }
+    quota = await quotaResponse.json();
+    if (!quota || quota.allowed !== true) {
+     return json({ error: "سهمیه روزانه این بخش به پایان رسیده است.", code: "AI_QUOTA_EXCEEDED", quota: quota || null }, 429);
+    }
+   }
    if (imagePrompt) {
     if (service !== "assistant") return json({ error: "ساخت تصویر فقط در Vyro AI فعال است." }, 400);
     const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: imagePrompt });
@@ -171,7 +178,7 @@ export default {
    const language = ["fa", "en", "auto"].includes(preferences.language) ? preferences.language : "auto";
    const snapshot = body && body.projectSnapshot && typeof body.projectSnapshot === "object" ? body.projectSnapshot : {};
    let githubLive = { available: false, reason: "وضعیت GitHub از داخل Worker قابل دریافت نشد." };
-   if (service === "status") {
+   if (service === "code") {
     try {
      const ghHeaders = {
       "Accept": "application/vnd.github+json",
@@ -211,6 +218,29 @@ export default {
      githubLive = { available: false, reason: "GitHub API در دسترس نبود: " + String(githubError && githubError.message || githubError).slice(0, 160) };
     }
    }
+   let repositoryContext = "";
+   if (service === "code") {
+    const sourcePaths = [
+     "package.json",
+     "src/App.jsx",
+     "src/components/VyroIntelligence.jsx",
+     "src/modules/chat/chatRepository.js",
+     "cloudflare/vyro-ai-engine.js",
+     "supabase/functions/vyro-ai/index.ts",
+     "supabase/migrations/20261126110000_vyro_intelligence_services_and_quotas.sql"
+    ];
+    try {
+     const sourceResults = await Promise.all(sourcePaths.map(async path => {
+      const response = await fetch("https://raw.githubusercontent.com/zahraghaderi8992-max/vyro-social/main/" + path);
+      if (!response.ok) return { path, text: "[فایل در دسترس نیست: HTTP " + response.status + "]" };
+      const source = await response.text();
+      return { path, text: source.slice(0, path === "src/App.jsx" ? 4200 : 3200) };
+     }));
+     repositoryContext = sourceResults.map(item => "\n--- " + item.path + " ---\n" + item.text).join("\n").slice(0, 19000);
+    } catch (repositoryError) {
+     repositoryContext = "خواندن فایل‌های عمومی GitHub در این درخواست ناموفق بود: " + String(repositoryError && repositoryError.message || repositoryError).slice(0, 180);
+    }
+   }
    const liveSnapshot = {
     ...snapshot,
     githubLive,
@@ -231,6 +261,7 @@ export default {
     status: base + " تو چت اختصاصی «گزارش وضعیت کد زنده» در Vyro هستی. فقط گزارش وضعیت واقعی و قابل استناد پروژه و موتور هوش مصنوعی را ارائه کن. اطلاعات snapshot زیر از برنامه ارسال شده است: " + JSON.stringify(liveSnapshot).slice(0, 9000) + ". branch ثبت‌شده پروژه main است. اگر commit یا وضعیت GitHub Actions در snapshot موجود نیست، صریح بگو از داخل برنامه قابل تأیید نیست؛ حدس نزن. وضعیت Worker و مدل فعال را از داده‌های snapshot تفکیک کن. گزارش را در چهار بخش بده: وضعیت فعلی، موارد سالم، موارد نیازمند بررسی، کار بعدی پیشنهادی. اگر کاربر گزارش تازه خواست، محدودیت اطلاعات زنده را روشن کن."
    };
    let system = prompts[service];
+   if (service === "code" && repositoryContext) system += "\n\nکد و ساختار زنده مخزن عمومی وایرو که در همین درخواست دریافت شده است (ممکن است هر فایل به‌دلیل محدودیت طول ناقص باشد):\n" + repositoryContext + "\n\nبر اساس همین نسخه پاسخ بده و اگر فایل لازم در context نیست، دقیقاً نام فایل موردنیاز را بگو. این دسترسی فقط خواندن مخزن عمومی است؛ ادعای commit، تغییر فایل یا اجرای تست نکن.";
    if (customInstructions && service === "assistant") system += " دستورهای شخصی‌سازی کاربر: " + customInstructions;
    if (body.attachment && typeof body.attachment.content === "string") {
     const fileName = String(body.attachment.name || "attachment.txt").slice(0, 120);

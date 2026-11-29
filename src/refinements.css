@@ -1692,3 +1692,33 @@ input[type=file]{
 .vyro-turnstile-hidden{position:fixed!important;left:-10000px!important;top:0!important;width:1px!important;height:1px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important;z-index:-1!important}
 
 .module-loading{display:grid;place-items:center;min-height:120px;padding:20px;color:var(--lime,#ffd700);font-size:12px;text-align:center}
+
+
+/* VYRO unified five-tab navigation: visible on phone and desktop, without clipping. */
+.mobile-nav{
+ position:fixed!important;left:50%!important;right:auto!important;bottom:12px!important;
+ transform:translateX(-50%)!important;z-index:900!important;display:flex!important;
+ align-items:center!important;justify-content:space-around!important;
+ width:min(620px,calc(100vw - 24px))!important;max-width:calc(100vw - 24px)!important;
+ min-height:64px!important;height:auto!important;padding:7px 10px!important;gap:4px!important;
+ overflow:visible!important;border:1px solid rgba(255,215,0,.2)!important;border-radius:19px!important;
+ background:rgba(17,18,20,.94)!important;box-shadow:0 12px 40px rgba(0,0,0,.45),0 0 24px rgba(255,215,0,.05)!important;
+ -webkit-backdrop-filter:blur(22px) saturate(145%)!important;backdrop-filter:blur(22px) saturate(145%)!important;
+}
+.mobile-nav button{
+ display:flex!important;flex:1 1 0!important;min-width:0!important;max-width:none!important;
+ min-height:48px!important;align-items:center!important;justify-content:center!important;
+ flex-direction:column!important;gap:4px!important;padding:4px 2px!important;
+ border:0!important;border-radius:12px!important;background:transparent!important;color:#aaa99f!important;
+ white-space:nowrap!important;
+}
+.mobile-nav button.mobile-active{color:#ffd700!important;background:rgba(255,215,0,.085)!important}
+.mobile-nav button svg{width:20px!important;height:20px!important;flex:0 0 auto!important}
+.mobile-nav button small{font-size:10px!important;line-height:1.2!important}
+.app-shell{padding-bottom:100px!important}
+.feed{padding-bottom:105px!important}
+@media(max-width:700px){
+ .mobile-nav{bottom:max(8px,env(safe-area-inset-bottom))!important;width:calc(100vw - 18px)!important;max-width:calc(100vw - 18px)!important}
+ .app-shell{padding-bottom:calc(90px + env(safe-area-inset-bottom))!important}
+ .feed{padding-bottom:calc(100px + env(safe-area-inset-bottom))!important}
+}

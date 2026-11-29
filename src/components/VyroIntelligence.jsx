@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, ShieldCheck, Code2, Activity, Send, Plus, Settings, History, X, Trash2, Archive, Paperclip, ImagePlus, Copy, Check, LoaderCircle, MessageSquare, Sparkles, ChevronDown, FileText } from 'lucide-react';
+import { Bot, ShieldCheck, Code2, Send, Plus, Settings, History, X, Trash2, Archive, Paperclip, ImagePlus, Copy, Check, LoaderCircle, MessageSquare, Sparkles, ChevronDown, FileText } from 'lucide-react';
 import { supabase, supabaseReady } from '../lib/supabase';
 
 const SERVICE_LIST = [
   { id: 'assistant', title: 'Vyro AI', subtitle: 'دستیار هوشمند عمومی وایرو', icon: Bot, intro: 'سلام! من دستیار وایرو هستم. چطور میتونم کمکتون کنم؟' },
   { id: 'support', title: 'Vyro Support', subtitle: 'پشتیبانی هوشمند و راهنمای امکانات وایرو', icon: ShieldCheck, intro: 'سلام! من پشتیبان هوشمند وایرو هستم. مشکلت در کدام بخشه؟' },
   { id: 'code', title: 'Vyro Code Live', subtitle: 'حساب مستقل موتور کدنویسی زنده و تحلیل کد', icon: Code2, intro: 'سلام! من دستیار برنامه‌نویسی وایرو هستم. کد یا خطایت را بفرست.' },
-  { id: 'status', title: 'گزارش وضعیت کد زنده', subtitle: 'گفت‌وگوی اختصاصی برای گزارش وضعیت موتور و پروژه', icon: Activity, intro: 'این گفت‌وگوی اختصاصی برای گزارش وضعیت کد زنده است. می‌توانی وضعیت موتور، سرویس‌ها، خطاها و کارهای باقی‌مانده را بپرسی.' }
 ];
 
 const PROJECT_SNAPSHOT = {
@@ -17,7 +16,7 @@ const PROJECT_SNAPSHOT = {
   platforms: ['Web', 'Android via Capacitor', 'Windows via Electron', 'iOS via Capacitor'],
   backend: 'Supabase',
   aiProvider: 'Cloudflare Workers AI',
-  aiServices: ['Vyro AI', 'Vyro Support', 'Vyro Code AI', 'Code Live Status'],
+  aiServices: ['Vyro AI', 'Vyro Support', 'Vyro Code Live + Project Status'],
   executionSandbox: 'not connected; generated code is not executed by the app',
   deploymentDetails: 'GitHub Actions and hosting status are not exposed to the in-app runtime and must not be guessed'
 };
@@ -34,8 +33,8 @@ function normalizeMessage(row) {
 export default function VyroIntelligence({ session, onNotice, initialService = 'assistant', lockedService = false, embedded = false }) {
   const userId = session?.user?.id;
   const verifiedTier = String(session?.user?.app_metadata?.vyro_tier || 'free').toLowerCase();
-  const tier = verifiedTier === 'pro' ? 'plus' : (verifiedTier === 'plus' || verifiedTier === 'proplus' ? verifiedTier : 'free');
-  const [service, setService] = useState(initialService);
+  const tier = verifiedTier === 'pro' || verifiedTier === 'proplus' ? 'proplus' : (verifiedTier === 'plus' ? 'plus' : 'free');
+  const [service, setService] = useState(initialService === 'status' ? 'code' : initialService);
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -65,7 +64,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
     window.setTimeout(() => setLocalNotice(''), 4200);
   }, [onNotice]);
 
-  useEffect(() => { if (initialService) setService(initialService); }, [initialService]);
+  useEffect(() => { if (initialService) setService(initialService === 'status' ? 'code' : initialService); }, [initialService]);
 
   useEffect(() => {
     if (!userId || !supabaseReady) {
@@ -157,6 +156,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   };
 
   const selectService = (next) => {
+    next = next === 'status' ? 'code' : next;
     setService(next);
     setHistoryOpen(false);
     setSettingsOpen(false);
@@ -298,7 +298,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   };
 
   const historyItems = filteredHistory.filter(item => historyOpen ? true : !item.archived);
-  const planName = tier === 'proplus' ? 'Pro Plus' : tier === 'plus' ? 'Plus' : 'Free';
+  const planName = quota?.tier === 'owner' ? 'Owner · نامحدود' : tier === 'proplus' ? 'Pro Plus' : tier === 'plus' ? 'Plus' : 'Free';
 
   return <section className={'vyro-intel card '+(embedded?'vyro-intel-embedded':'')}>
     <div className="vyro-intel-head">
@@ -355,10 +355,10 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
         <button type="button" className={'vyro-compose-tool ' + (imageMode ? 'active' : '')} title="ساخت تصویر" disabled={service !== 'assistant'} onClick={() => setImageMode(v => !v)}><ImagePlus size={18}/></button>
         <button type="button" className="vyro-compose-tool" title="پیوست فایل متنی یا کد" onClick={() => fileRef.current?.click()}><Paperclip size={18}/></button>
         <input ref={fileRef} type="file" hidden accept=".txt,.md,.json,.csv,.log,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.xml,.yaml,.yml" onChange={e => attachFile(e.target.files?.[0])}/>
-        <textarea value={draft} rows={1} onChange={e => setDraft(e.target.value)} placeholder={imageMode ? 'توصیف تصویری که می‌خواهی بسازم…' : service === 'status' ? 'مثلاً: یک گزارش کامل از وضعیت فعلی کد زنده بده…' : service === 'code' ? 'کد، خطا یا درخواست برنامه‌نویسی را بنویس…' : 'پیامت را بنویس…'} disabled={loading}/>
+        <textarea value={draft} rows={1} onChange={e => setDraft(e.target.value)} placeholder={imageMode ? 'توصیف تصویری که می‌خواهی بسازم…' : service === 'code' ? 'کد، خطا، وضعیت پروژه یا درخواست برنامه‌نویسی را بنویس…' : 'پیامت را بنویس…'} disabled={loading}/>
         <button className="vyro-intel-send" type="submit" disabled={loading || (!draft.trim() && !attachment && !imageMode)}><Send size={17}/></button>
       </div>
-      <small>{imageMode ? 'تولید تصویر با مدل مستقل FLUX انجام می‌شود.' : service === 'status' ? 'این چت برای گزارش وضعیت کد زنده جدا از چت برنامه‌نویسی است.' : 'فایل‌های متنی و کد با محدودیت حجم متناسب با طرح قابل پیوست‌اند.'}</small>
+      <small>{imageMode ? 'تولید تصویر با مدل مستقل FLUX انجام می‌شود.' : service === 'code' ? 'یک گفت‌وگو برای کدنویسی، بررسی مخزن و گزارش وضعیت پروژه.' : 'فایل‌های متنی و کد با محدودیت حجم متناسب با طرح قابل پیوست‌اند.'}</small>
     </form>
   </section>;
 }
