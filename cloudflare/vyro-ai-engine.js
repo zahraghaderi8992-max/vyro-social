@@ -135,7 +135,7 @@ export default {
    }
    const isOwner = profileRole === "owner";
    const rawTier = String(user && user.app_metadata && user.app_metadata.vyro_tier || "free").toLowerCase();
-   const tier = isOwner ? "proplus" : (rawTier === "pro" || rawTier === "proplus" ? "proplus" : rawTier === "plus" ? "plus" : "free");
+   let tier = isOwner ? "proplus" : (rawTier === "pro" || rawTier === "proplus" ? "proplus" : rawTier === "plus" ? "plus" : "free");
    let quota;
    if (isOwner) {
     quota = { allowed: true, tier: "owner", unlimited: true, limit: null, used: 0, remaining: null };
@@ -155,6 +155,7 @@ export default {
      return json({ error: "سهمیه روزانه این بخش به پایان رسیده است.", code: "AI_QUOTA_EXCEEDED", quota: quota || null }, 429);
     }
    }
+   if (quota && quota.tier === "owner") tier = "proplus";
    if (imagePrompt) {
     if (service !== "assistant") return json({ error: "ساخت تصویر فقط در Vyro AI فعال است." }, 400);
     const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: imagePrompt });
