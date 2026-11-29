@@ -234,6 +234,10 @@ export default {
      "supabase/migrations/20261129191000_anonymous_support_owner_mapping_public_hidden.sql",
      "supabase/migrations/20261129192000_anonymous_support_service_role_policy.sql",
      "supabase/migrations/20261129193000_explore_owner_admin_content_management.sql",
+     "supabase/migrations/20261129150000_story_view_tracking.sql",
+     "supabase/migrations/20261129151000_chat_unread_count_rpc.sql",
+     "supabase/migrations/20261129152000_enable_story_and_read_receipt_realtime.sql",
+     "src/lib/vyro-ai-plans.js",
      "supabase/migrations/20261126110000_vyro_intelligence_services_and_quotas.sql"
     ];
     try {
