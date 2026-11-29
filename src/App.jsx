@@ -589,7 +589,7 @@ export default function App(){
    ]);
    if(!active)return;
    if(postResult.data)setPosts(postResult.data.map(p=>({id:p.id,username:p.profiles?.username||'vyro_user',role:p.profiles?.role||'user',display_name:p.profiles?.display_name||'عضو وایرو',avatar_url:p.profiles?.avatar_url||'',banner_url:p.profiles?.banner_url||'',bio:p.profiles?.bio||'',user_id:p.user_id,time:new Date(p.created_at).toLocaleString('fa-IR'),content:p.content||'',media_url:p.media_url||'',media_type:p.media_type||'',likes:0})));
-   if(storyResult.data)setStories(storyResult.data.map(s=>({id:s.id,username:s.profiles?.username||'vyro_user',role:s.profiles?.role||'user',text:s.text_content||'',media_url:s.media_url||'',createdAt:new Date(s.created_at).getTime(),expiresAt:s.expires_at,online:true})));
+   if(storyResult.data)setStories(storyResult.data.map(s=>({id:s.id,user_id:s.user_id,username:s.profiles?.username||'vyro_user',role:s.profiles?.role||'user',text:s.text_content||'',media_url:s.media_url||'',createdAt:new Date(s.created_at).getTime(),expiresAt:s.expires_at,online:true})));
    const [{data:r},{data:c}]=await Promise.all([
     supabase.from('post_reactions').select('id,post_id,user_id,reaction_type'),
     supabase.from('post_comments').select('id,post_id,user_id,content,created_at,profiles(username,role)').order('created_at',{ascending:true}).limit(120)
