@@ -1,6 +1,18 @@
 name: Build VYRO Windows Installer
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.json'
+      - 'vite.config.js'
+      - 'scripts/**'
+      - 'electron/**'
+      - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 
 permissions:
