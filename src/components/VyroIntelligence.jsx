@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, ShieldCheck, Code2, Send, Plus, Settings, History, X, Trash2, Archive, Paperclip, ImagePlus, Copy, Check, LoaderCircle, MessageSquare, Sparkles, ChevronDown, FileText } from 'lucide-react';
 import { supabase, supabaseReady } from '../lib/supabase';
+import { normalizeVyroTier, getVyroTierLabel, getVyroTierLimits } from '../lib/vyro-ai-plans';
 
 const SERVICE_LIST = [
   { id: 'assistant', title: 'Vyro AI', subtitle: 'دستیار هوشمند عمومی وایرو', icon: Bot, intro: 'سلام! من دستیار وایرو هستم. چطور میتونم کمکتون کنم؟' },
@@ -33,7 +34,7 @@ function normalizeMessage(row) {
 export default function VyroIntelligence({ session, onNotice, initialService = 'assistant', lockedService = false, embedded = false }) {
   const userId = session?.user?.id;
   const verifiedTier = String(session?.user?.app_metadata?.vyro_tier || 'free').toLowerCase();
-  const tier = verifiedTier === 'pro' || verifiedTier === 'proplus' ? 'proplus' : (verifiedTier === 'plus' ? 'plus' : 'free');
+  const tier = normalizeVyroTier(verifiedTier);
   const [service, setService] = useState(initialService === 'status' ? 'code' : initialService);
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
@@ -46,6 +47,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   const [historySearch, setHistorySearch] = useState('');
   const [notice, setLocalNotice] = useState('');
   const [quota, setQuota] = useState(null);
+  const [isOwner, setIsOwner] = useState(false);
   const [model, setModel] = useState('');
   const [attachment, setAttachment] = useState(null);
   const [imageMode, setImageMode] = useState(false);
@@ -65,6 +67,16 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   }, [onNotice]);
 
   useEffect(() => { if (initialService) setService(initialService === 'status' ? 'code' : initialService); }, [initialService]);
+
+  useEffect(() => {
+    if (!userId || !supabaseReady) { setIsOwner(false); return; }
+    let active = true;
+    supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
+      .then(({ data }) => { if (active) setIsOwner(data?.role === 'owner'); })
+      .catch(() => { if (active) setIsOwner(false); });
+    return () => { active = false; };
+  }, [userId]);
+
 
   useEffect(() => {
     if (!userId || !supabaseReady) {
@@ -184,7 +196,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
 
   const attachFile = async (file) => {
     if (!file) return;
-    const max = tier === 'free' ? 1024 * 1024 : tier === 'plus' ? 4 * 1024 * 1024 : 8 * 1024 * 1024;
+    const max = getVyroTierLimits(isOwner ? 'owner' : tier).maxFileBytes;
     if (file.size > max) { notify('حجم فایل برای طرح فعلی بیشتر از حد مجاز است.'); return; }
     const allowed = /\.(txt|md|json|csv|log|js|jsx|ts|tsx|py|html|css|sql|xml|yaml|yml)$/i.test(file.name);
     if (!allowed) { notify('فعلاً فایل‌های متنی و کدنویسی پشتیبانی می‌شوند.'); return; }
@@ -298,7 +310,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   };
 
   const historyItems = filteredHistory.filter(item => historyOpen ? true : !item.archived);
-  const planName = quota?.tier === 'owner' ? 'Owner · نامحدود' : tier === 'proplus' ? 'Pro Plus' : tier === 'plus' ? 'Plus' : 'Free';
+  const planName = getVyroTierLabel(isOwner || quota?.tier === 'owner' ? 'owner' : tier);
 
   return <section className={'vyro-intel card '+(embedded?'vyro-intel-embedded':'')}>
     <div className="vyro-intel-head">
