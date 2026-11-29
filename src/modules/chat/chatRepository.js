@@ -56,6 +56,9 @@ export function createChatRepository(client) {
     if (membersError) throw new Error('اطلاعات اعضای گفتگو دریافت نشد: ' + membersError.message);
 
     const rows = messages || [];
+    const { data: unreadRows, error: unreadError } = await client.rpc('vyro_chat_unread_counts');
+    if (unreadError) console.warn('Vyro unread counts are temporarily unavailable:', unreadError.message);
+    const unreadCounts = new Map((unreadRows || []).map(row => [row.conversation_id, Number(row.unread_count) || 0]));
     const signedByPath = await signFileUrls(rows);
     const participants = members || [];
     return await Promise.all((conversations || []).map(async conversation => {
@@ -93,7 +96,7 @@ export function createChatRepository(client) {
         role: other?.role || 'user',
         last: last?.text || 'گفت‌وگوی تازه',
         time: last?.time || '',
-        unread: 0,
+        unread: unreadCounts.get(conversation.id) || 0,
         messages: thread
       };
     }));
