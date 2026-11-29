@@ -631,7 +631,8 @@ export default function App(){
   }else if(tab==='messages'){
    const refreshChats=()=>{if(chatRefreshTimer)window.clearTimeout(chatRefreshTimer);chatRefreshTimer=window.setTimeout(loadChats,450)};
    live=live.on('postgres_changes',{event:'*',schema:'public',table:'messages'},refreshChats)
-    .on('postgres_changes',{event:'*',schema:'public',table:'conversation_members'},refreshChats);
+    .on('postgres_changes',{event:'*',schema:'public',table:'conversation_members'},refreshChats)
+    .on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},refreshChats);
   }
   live.subscribe();
   return()=>{active=false;if(chatRefreshTimer)window.clearTimeout(chatRefreshTimer);supabase.removeChannel(live)};
