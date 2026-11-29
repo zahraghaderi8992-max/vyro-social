@@ -237,6 +237,7 @@ export default {
      "supabase/migrations/20261129150000_story_view_tracking.sql",
      "supabase/migrations/20261129151000_chat_unread_count_rpc.sql",
      "supabase/migrations/20261129152000_enable_story_and_read_receipt_realtime.sql",
+     "supabase/migrations/20261129154000_add_missing_foreign_key_indexes.sql",
      "src/lib/vyro-ai-plans.js",
      "supabase/migrations/20261126110000_vyro_intelligence_services_and_quotas.sql"
     ];
