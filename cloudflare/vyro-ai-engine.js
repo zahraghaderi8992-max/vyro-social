@@ -224,11 +224,11 @@ export default {
     const sourcePaths = [
      "package.json",
      "src/App.jsx",
-     "src/components/VyroIntelligence.jsx",
+     "src/modules/ai/VyroIntelligence.jsx",
      "src/modules/chat/chatRepository.js",
      "cloudflare/vyro-ai-engine.js",
      "supabase/functions/vyro-ai/index.ts",
-     "src/components/AnonymousSupport.jsx",
+     "src/shared/support/AnonymousSupport.jsx",
      "supabase/functions/anonymous-support/index.ts",
      "supabase/migrations/20261129190000_anonymous_admin_support_inbox.sql",
      "supabase/migrations/20261129191000_anonymous_support_owner_mapping_public_hidden.sql",
@@ -238,7 +238,7 @@ export default {
      "supabase/migrations/20261129151000_chat_unread_count_rpc.sql",
      "supabase/migrations/20261129152000_enable_story_and_read_receipt_realtime.sql",
      "supabase/migrations/20261129154000_add_missing_foreign_key_indexes.sql",
-     "src/lib/vyro-ai-plans.js",
+     "src/modules/ai/services/aiPlans.js",
      "supabase/migrations/20261126110000_vyro_intelligence_services_and_quotas.sql"
     ];
     try {

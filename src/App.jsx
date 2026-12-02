@@ -2,10 +2,10 @@ import { lazy, Suspense, useEffect, useState, useRef } from 'react';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Bell, Compass, Bookmark, Heart, ThumbsUp, ThumbsDown, ImagePlus, LogIn, MessageCircle, Plus, Send, ShieldCheck, Sparkles, UserRound, Settings, X, Search, Paperclip, Mic, Bot, Headphones, ChevronLeft, CornerDownLeft, Users, Radio, LockKeyhole, ArrowRight, LogOut, Crown, RotateCcw, Check, Copy, Share2, Smile, Video, MoreVertical, Pencil, Trash2, Download } from 'lucide-react';
 import { supabase, supabaseReady } from './lib/supabase';
-import AuthContactMethod from './components/AuthContactMethod';
-import AnonymousSupport from './components/AnonymousSupport';
-const VyroIntelligence = lazy(() => import('./components/VyroIntelligence'));
-import { createChatRepository } from './modules/chat/chatRepository';
+import AuthContactMethod from './core/auth/AuthContactMethod';
+import AnonymousSupport from './shared/support/AnonymousSupport';
+const VyroIntelligence = lazy(() => import('./modules/ai'));
+import { createChatRepository } from './modules/chat';
 
 // UI scaffold stays hidden until explicitly enabled in the deployment environment.
 const OTP_AUTH_UI_ENABLED = import.meta.env.VITE_VYRO_OTP_AUTH_UI_ENABLED === 'true';

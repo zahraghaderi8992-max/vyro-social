@@ -1,23 +1,35 @@
-# VYRO modular architecture
+# VYRO modular monorepo architecture
 
-## Current rule
-The main repository owns the web shell, authentication, routing, shared design system and build orchestration. Feature repositories own bounded feature modules. A feature repository is not fetched by the browser at runtime.
+## Repository rule
+VYRO is maintained in one Git repository: `zahraghaderi8992-max/vyro-social`. All application modules live inside this repository under `src/modules/`. Do not create separate feature repositories, Git submodules, or runtime downloads for Explore, Chat, AI, Admin, Profile, or Muzio.
 
-## Repositories
-- `vyro-social`: web application and integration host.
-- `My-makhzan`: private Chat module source (repository name retained as-is).
-- Future modules: Explore, AI and Muzio, each with its own repository only after its module contract and tests are stable.
+The `main` branch remains the integration branch. Structural changes must preserve existing behavior and be validated by GitHub Actions before being considered complete.
 
-## Chat integration
-The application imports `src/modules/chat/chatRepository.js`. The private repository mirrors this file at `src/chatRepository.js`. The main web workflow can optionally check out the private module and copy that file before the build. When `VYRO_MODULES_TOKEN` is not configured, the checked-in fallback remains usable and the build does not fail.
+## Application layout
+- `src/core/`: application shell, authentication/session lifecycle, navigation, platform integration.
+- `src/modules/explore/`: stories, feed, posts, media composition and Explore-specific data access.
+- `src/modules/chat/`: private chats, groups, channels, Saved Messages and chat data access.
+- `src/modules/ai/`: Vyro AI, service modes, history/settings UI and AI plan rules.
+- `src/modules/admin/`: user management, roles/permissions, moderation and device sessions.
+- `src/modules/profile/`: profile identity, profile media, follow state, privacy and profile settings.
+- `src/modules/muzio/`: music discovery, player, queue, favorites, albums and playlists.
+- `src/shared/`: reusable UI, support surfaces, hooks, utilities and shared styles.
+- `src/lib/`: cross-module infrastructure adapters, including the single Supabase client.
+- `supabase/`, `cloudflare/`, `electron/`, and platform workflows remain at repository level.
 
-To enable private module sync, create repository variable `VYRO_MODULES_SYNC_ENABLED=true` and add a fine-grained GitHub token as repository secret `VYRO_MODULES_TOKEN`, with read-only Contents access to `My-makhzan`. Both are required. Never place a token in source code or a Vite environment variable.
+## Public module boundaries
+A module exposes its supported API through its own `index.js`; other modules should not import its internal files directly. Feature-specific UI, hooks and data services belong inside that feature's folder. Cross-feature components belong in `src/shared/`. Authentication, app-wide navigation and platform lifecycle belong in `src/core/`. Supabase client creation remains centralized in `src/lib/supabase.js`; modules must not create duplicate clients or embed credentials. Supabase migrations and Edge Functions remain in the root `supabase/` directory.
 
-## Runtime boundaries
-- React UI owns presentation and interaction state.
-- Chat repository owns Supabase queries for chat list, message sending and Saved Messages self-chat.
-- Supabase remains the source of truth for user data, membership and messages.
-- Cloudflare Workers are used for server-side APIs and AI integration, not as a replacement for Supabase persistence.
+## Current extraction status
+The initial safe extraction moves Vyro AI UI and plan limits into `src/modules/ai/`, keeps the Chat repository behind `src/modules/chat/index.js`, moves authentication contact-method UI into `src/core/auth/`, and moves Anonymous Support UI into `src/shared/support/` because it is used by both ordinary users and admins.
 
-## Safe rollout
-The module is integrated into the web app first. Native packaging is intentionally not part of this rollout. Changes are backward-compatible and no user data is deleted.
+Explore, Admin, Profile and Muzio are still rendered/managed by the legacy `src/App.jsx` integration shell. Their module folders define destination boundaries; their state and UI must be extracted incrementally after dependencies and shared state are mapped. This avoids a risky bulk rewrite of the 250KB+ shell.
+
+## Migration sequence
+1. Keep the current app boot path and extract components with clear boundaries first.
+2. Move feature-specific state, hooks, UI and services into one module at a time.
+3. Replace cross-module internal imports with explicit module APIs.
+4. Run web build and inspect relevant GitHub Actions results after each extraction.
+5. Sync/build Android, Windows and iOS only after web integration remains healthy.
+
+No user data, Supabase tables, storage buckets, secrets, or platform configuration should be deleted as part of frontend modularization.

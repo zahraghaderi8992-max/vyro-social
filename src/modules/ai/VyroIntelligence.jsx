@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, ShieldCheck, Code2, Send, Plus, Settings, History, X, Trash2, Archive, Paperclip, ImagePlus, Copy, Check, LoaderCircle, MessageSquare, Sparkles, ChevronDown, FileText } from 'lucide-react';
-import { supabase, supabaseReady } from '../lib/supabase';
-import { normalizeVyroTier, getVyroTierLabel, getVyroTierLimits } from '../lib/vyro-ai-plans';
+import { supabase, supabaseReady } from '../../lib/supabase';
+import { normalizeVyroTier, getVyroTierLabel, getVyroTierLimits } from './services/aiPlans';
 
 const SERVICE_LIST = [
   { id: 'assistant', title: 'Vyro AI', subtitle: 'دستیار هوشمند عمومی وایرو', icon: Bot, intro: 'سلام! من دستیار وایرو هستم. چطور میتونم کمکتون کنم؟' },

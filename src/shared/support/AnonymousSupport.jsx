@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {MessageCircle,Send,ShieldCheck,RefreshCw,CheckCircle2,Clock3} from 'lucide-react';
-import {supabase} from '../lib/supabase';
+import {supabase} from '../../lib/supabase';
 const LABELS={general:'عمومی',account:'حساب کاربری',security:'امنیت حساب',bug:'گزارش خطا',suggestion:'پیشنهاد'};
 const dateLabel=value=>value?new Date(value).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'short'}):'';
 export default function AnonymousSupport({session,isAdmin=false,onNotice=()=>{}}){
