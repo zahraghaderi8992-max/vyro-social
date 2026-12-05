@@ -4,6 +4,7 @@ import './style.css';
 import './refinements.css';
 import './telegram-reference.css';
 import './vyro-glass-neon.css';
+import './sepahan-theme.css';
 
 const App = lazy(() => import('./App.jsx'));
 

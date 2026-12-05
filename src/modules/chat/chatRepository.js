@@ -1,7 +1,7 @@
 /**
  * VYRO Chat data adapter.
- * All Supabase access for the core chat flows lives here; UI components receive
- * normalized data and never need to know table-level query details.
+ * Conversations remain visible even if optional profile enrichment, unread counts,
+ * or signed attachment URLs are temporarily unavailable.
  */
 const MESSAGE_SELECT = 'id,conversation_id,sender_id,content,file_url,message_type,created_at';
 const SAVED_SELECT = 'id,content,file_url,message_type,source_conversation_id,source_message_id,source_title,metadata,created_at';
@@ -9,21 +9,17 @@ const SAVED_SELECT = 'id,content,file_url,message_type,source_conversation_id,so
 export function createChatRepository(client) {
   if (!client) {
     const unavailable = () => { throw new Error('اتصال پایگاه داده در دسترس نیست.'); };
-    return {
-      listConversations: unavailable,
-      sendMessage: unavailable,
-      saveSelfMessage: unavailable,
-      listSavedItems: unavailable
-    };
+    return { listConversations: unavailable, sendMessage: unavailable, saveSelfMessage: unavailable, listSavedItems: unavailable };
   }
 
   async function signFileUrls(rows, field = 'file_url') {
     const paths = [...new Set((rows || []).map(row => row[field] || '').filter(path => path && !/^https?:\/\//i.test(path)))];
     if (!paths.length) return new Map();
-    const { data } = await client.storage.from('chat-files').createSignedUrls(paths, 3600);
-    // A signing failure must not hide the text/history of an otherwise readable conversation.
-    if (!data) return new Map();
-    return new Map((data || []).map(item => [item.path, item.signedUrl]));
+    try {
+      const { data, error } = await client.storage.from('chat-files').createSignedUrls(paths, 3600);
+      if (error || !data) return new Map();
+      return new Map(data.map(item => [item.path, item.signedUrl]).filter(item => item[1]));
+    } catch { return new Map(); }
   }
 
   async function listConversations(userId, currentUsername = '') {
@@ -40,30 +36,49 @@ export function createChatRepository(client) {
     const memberSet = new Set(memberIds);
     const missingOwned = owned.filter(row => !memberSet.has(row.id));
     if (missingOwned.length) {
-      const { error } = await client.from('conversation_members').insert(missingOwned.map(row => ({ conversation_id: row.id, user_id: userId })));
-      if (error) throw new Error('بازیابی عضویت گفتگوهای ساخته‌شده کامل نشد: ' + error.message);
+      const { error } = await client.from('conversation_members').upsert(
+        missingOwned.map(row => ({ conversation_id: row.id, user_id: userId })),
+        { onConflict: 'conversation_id,user_id', ignoreDuplicates: true }
+      );
+      if (error) console.warn('Could not restore creator membership:', error.message);
     }
 
     const ids = [...new Set([...memberIds, ...owned.map(row => row.id)])];
     if (!ids.length) return [];
-    const [{ data: conversations, error: conversationsError }, { data: messages, error: messagesError }, { data: members, error: membersError }] = await Promise.all([
+    const [{ data: conversations, error: conversationsError }, { data: messageRows, error: messagesError }, { data: memberDetails, error: membersError }] = await Promise.all([
       client.from('conversations').select('id,type,title,created_at,created_by').in('id', ids).order('created_at', { ascending: false }),
-      client.from('messages').select(MESSAGE_SELECT).in('conversation_id', ids).order('created_at', { ascending: false }).limit(500),
-      client.from('conversation_members').select('conversation_id,user_id,profiles(username,display_name,avatar_url,role)').in('conversation_id', ids)
+      client.from('messages').select(MESSAGE_SELECT).in('conversation_id', ids).order('created_at', { ascending: false }).limit(1000),
+      client.from('conversation_members').select('conversation_id,user_id').in('conversation_id', ids)
     ]);
     if (conversationsError) throw new Error('گفت‌وگوهای قبلی دریافت نشدند: ' + conversationsError.message);
-    if (messagesError) throw new Error('پیام‌های گفتگو دریافت نشدند: ' + messagesError.message);
-    if (membersError) throw new Error('اطلاعات اعضای گفتگو دریافت نشد: ' + membersError.message);
+    if (membersError) throw new Error('اعضای گفتگو دریافت نشدند: ' + membersError.message);
+    if (messagesError) console.warn('Chat list loaded without message previews:', messagesError.message);
 
-    const rows = messages || [];
-    const { data: unreadRows, error: unreadError } = await client.rpc('vyro_chat_unread_counts');
-    if (unreadError) console.warn('Vyro unread counts are temporarily unavailable:', unreadError.message);
-    const unreadCounts = new Map((unreadRows || []).map(row => [row.conversation_id, Number(row.unread_count) || 0]));
+    const rows = messagesError ? [] : (messageRows || []);
+    const participants = memberDetails || [];
+    const profileIds = [...new Set(participants.map(row => row.user_id).filter(Boolean))];
+    let profilesById = new Map();
+    if (profileIds.length) {
+      const { data: profileRows, error: profilesError } = await client.from('profiles')
+        .select('id,username,display_name,avatar_url,role,is_verified')
+        .in('id', profileIds);
+      if (!profilesError) profilesById = new Map((profileRows || []).map(profile => [profile.id, profile]));
+      else console.warn('Chat participant profiles are temporarily unavailable:', profilesError.message);
+    }
+
+    let unreadRows = [];
+    try {
+      const { data, error } = await client.rpc('vyro_chat_unread_counts');
+      if (!error) unreadRows = data || [];
+      else console.warn('Unread counts are temporarily unavailable:', error.message);
+    } catch {}
+    const unreadCounts = new Map(unreadRows.map(row => [row.conversation_id, Number(row.unread_count) || 0]));
     const signedByPath = await signFileUrls(rows);
-    const participants = members || [];
-    return await Promise.all((conversations || []).map(async conversation => {
+
+    return (conversations || []).map(conversation => {
       const thread = rows.filter(message => message.conversation_id === conversation.id).reverse().map(message => {
         const rawUrl = message.file_url || '';
+        const type = message.message_type || 'text';
         return {
           id: message.id,
           sender_id: message.sender_id,
@@ -71,12 +86,13 @@ export function createChatRepository(client) {
           text: message.content || '',
           file_url: rawUrl && !/^https?:\/\//i.test(rawUrl) ? (signedByPath.get(rawUrl) || '') : rawUrl,
           file_path: rawUrl,
-          message_type: message.message_type || 'text',
+          message_type: type,
           created_at: message.created_at,
           time: new Date(message.created_at).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
         };
       });
-      const other = participants.find(member => member.conversation_id === conversation.id && member.user_id !== userId)?.profiles;
+      const otherRow = participants.find(member => member.conversation_id === conversation.id && member.user_id !== userId);
+      const other = otherRow ? profilesById.get(otherRow.user_id) : null;
       const titleParts = (conversation.title || '').split('|');
       const fallbackName = conversation.type === 'private' && titleParts.length > 1
         ? (titleParts.find(part => part.toLowerCase() !== String(currentUsername).toLowerCase()) || titleParts[0])
@@ -85,6 +101,7 @@ export function createChatRepository(client) {
         ? (other?.username || other?.display_name || fallbackName)
         : (conversation.title || 'گفت‌وگو');
       const last = thread[thread.length - 1];
+      const lastPreview = last?.text || (last?.message_type === 'image' ? '📷 تصویر' : last?.message_type === 'video' ? '🎬 ویدئو' : last?.message_type === 'audio' || last?.message_type === 'voice' ? '🎙 پیام صوتی' : last?.message_type === 'file' ? '📎 فایل' : 'گفت‌وگوی تازه');
       return {
         id: conversation.id,
         type: conversation.type === 'private' ? 'direct' : conversation.type,
@@ -94,12 +111,13 @@ export function createChatRepository(client) {
         avatar_url: other?.avatar_url || '',
         avatar: (displayName || 'V').slice(0, 1).toUpperCase(),
         role: other?.role || 'user',
-        last: last?.text || 'گفت‌وگوی تازه',
+        is_verified: other?.is_verified === true,
+        last: lastPreview,
         time: last?.time || '',
         unread: unreadCounts.get(conversation.id) || 0,
         messages: thread
       };
-    }));
+    });
   }
 
   async function sendMessage({ conversationId, senderId, content = '', fileUrl = null, messageType = 'text' }) {
@@ -129,11 +147,7 @@ export function createChatRepository(client) {
     const signedByPath = await signFileUrls(rows);
     return rows.map(item => {
       const rawUrl = item.file_url || '';
-      return {
-        ...item,
-        file_path: rawUrl,
-        file_url: rawUrl && !/^https?:\/\//i.test(rawUrl) ? (signedByPath.get(rawUrl) || '') : rawUrl
-      };
+      return { ...item, file_path: rawUrl, file_url: rawUrl && !/^https?:\/\//i.test(rawUrl) ? (signedByPath.get(rawUrl) || '') : rawUrl };
     });
   }
 

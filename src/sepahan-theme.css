@@ -1,0 +1,6 @@
+:root{--lime:#f2c300;--lime-dark:#d8a900;--bg:#0b0b0b;--panel:#171717;--line:rgba(242,195,0,.24);--muted:#a6a6a0;color-scheme:dark}
+body{background:radial-gradient(ellipse at 50% -24%,rgba(242,195,0,.075),transparent 48%),var(--bg)}
+.app-shell.theme-gold{--lime:#f2c300!important;--bg:#0b0b0b!important;--panel:#171717!important;--line:rgba(242,195,0,.24)!important}
+.app-shell.theme-gold .brand-mark,.app-shell.theme-gold .primary-btn,.app-shell.theme-gold .welcome-cta{background:linear-gradient(135deg,#ffe16a 0%,#f2c300 52%,#d8a900 100%)}
+.app-shell.theme-gold .feed-post,.app-shell.theme-gold .chat-layout,.app-shell.theme-gold .profile-page,.app-shell.theme-gold .settings-panel,.app-shell.theme-gold .admin-panel{border-color:rgba(242,195,0,.22)}
+.verified-badge.verified-user{background:#1687f8;color:#fff;box-shadow:0 0 0 1px rgba(22,135,248,.18)}
