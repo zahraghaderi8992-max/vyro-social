@@ -31,7 +31,7 @@ function normalizeMessage(row) {
   return { id: row.id, role: row.role, text: row.content, created_at: row.created_at, attachments: row.attachments || [] };
 }
 
-export default function VyroIntelligence({ session, onNotice, initialService = 'assistant', lockedService = false, embedded = false }) {
+export default function VyroIntelligence({ session, onNotice, initialService = 'assistant', lockedService = false, embedded = false, initialPrompt = '', onInitialPromptConsumed }) {
   const userId = session?.user?.id;
   const verifiedTier = String(session?.user?.app_metadata?.vyro_tier || 'free').toLowerCase();
   const tier = normalizeVyroTier(verifiedTier);
@@ -55,6 +55,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   const [copiedId, setCopiedId] = useState(null);
   const fileRef = useRef(null);
   const bottomRef = useRef(null);
+  const consumedInitialPromptRef = useRef('');
 
   const activeService = useMemo(() => SERVICE_LIST.find(item => item.id === service) || SERVICE_LIST[0], [service]);
   const serviceConversations = useMemo(() => conversations.filter(item => item.service === service && !item.archived), [conversations, service]);
@@ -67,6 +68,16 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   }, [onNotice]);
 
   useEffect(() => { if (initialService) setService(initialService === 'status' ? 'code' : initialService); }, [initialService]);
+
+  useEffect(() => {
+    if (!initialPrompt || consumedInitialPromptRef.current === initialPrompt) return;
+    consumedInitialPromptRef.current = initialPrompt;
+    setService('assistant');
+    setActiveId(null);
+    setMessages([{ role: 'assistant', text: SERVICE_LIST[0].intro }]);
+    setDraft(initialPrompt);
+    onInitialPromptConsumed?.();
+  }, [initialPrompt]);
 
   useEffect(() => {
     if (!userId || !supabaseReady) { setIsOwner(false); return; }
