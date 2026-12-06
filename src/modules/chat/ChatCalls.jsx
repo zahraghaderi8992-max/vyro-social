@@ -1,21 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, Video, X } from 'lucide-react';
 import './chat-calls.css';
-
-const DEFAULT_ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
-
-export function getVyroIceServers(env = import.meta.env) {
-  const servers = [...DEFAULT_ICE_SERVERS];
-  const urls = String(env?.VITE_TURN_URL || '').split(',').map(value => value.trim()).filter(Boolean);
-  if (urls.length) {
-    servers.push({
-      urls,
-      username: String(env?.VITE_TURN_USERNAME || ''),
-      credential: String(env?.VITE_TURN_CREDENTIAL || '')
-    });
-  }
-  return servers;
-}
+import { getVyroIceServers } from './chatCallConfig';
 
 function makeId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -133,7 +119,7 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
   }, [sendSignal]);
 
   const createPeer = useCallback(callInfo => {
-    const peer = new RTCPeerConnection({ iceServers: getVyroIceServers() });
+    const peer = new RTCPeerConnection({ iceServers: getVyroIceServers(import.meta.env) });
     peerRef.current = peer;
     remoteStreamRef.current = new MediaStream();
     peer.onicecandidate = event => {
