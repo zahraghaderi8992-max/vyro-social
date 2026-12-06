@@ -37,6 +37,40 @@ function makeClient({ insertResult, lookupResult } = {}) {
   };
 }
 
+function makeSearchClient(searchResult) {
+  const calls = [];
+  const builder = {
+    eq(column, value) {
+      calls.push({ method: 'eq', column, value });
+      return builder;
+    },
+    ilike(column, value) {
+      calls.push({ method: 'ilike', column, value });
+      return builder;
+    },
+    order(column, options) {
+      calls.push({ method: 'order', column, options });
+      return builder;
+    },
+    limit(limit) {
+      calls.push({ method: 'limit', limit });
+      return Promise.resolve(searchResult);
+    }
+  };
+  return {
+    calls,
+    from(table) {
+      assert.equal(table, 'messages');
+      return {
+        select(columns) {
+          calls.push({ method: 'select', columns });
+          return builder;
+        }
+      };
+    }
+  };
+}
+
 function makeSavedItemsClient({ insertResult, selectResult } = {}) {
   const calls = [];
   return {
@@ -176,4 +210,28 @@ test('listSavedItems returns only the requested user rows and applies its limit'
   assert.equal(result[0].content, 'private note');
   assert.ok(client.calls.some(call => call.method === 'eq' && call.column === 'user_id' && call.value === '22222222-2222-4222-8222-222222222222'));
   assert.ok(client.calls.some(call => call.method === 'limit' && call.limit === 25));
+});
+
+
+test('searchMessages searches only the selected conversation and bounds the result count', async () => {
+  const rows = [{ id: 'message-search-1', content: 'hello world', sender_id: message.senderId }];
+  const client = makeSearchClient({ data: rows, error: null });
+  const result = await createChatRepository(client).searchMessages({
+    conversationId: message.conversationId,
+    query: ' hello ',
+    limit: 500
+  });
+
+  assert.deepEqual(result, rows);
+  assert.ok(client.calls.some(call => call.method === 'eq' && call.column === 'conversation_id' && call.value === message.conversationId));
+  assert.ok(client.calls.some(call => call.method === 'ilike' && call.column === 'content' && call.value === '%hello%'));
+  assert.ok(client.calls.some(call => call.method === 'limit' && call.limit === 100));
+});
+
+test('searchMessages returns an empty list without querying when the query is blank', async () => {
+  const client = makeSearchClient({ data: [], error: null });
+  const result = await createChatRepository(client).searchMessages({ conversationId: message.conversationId, query: '   ' });
+
+  assert.deepEqual(result, []);
+  assert.equal(client.calls.length, 0);
 });
