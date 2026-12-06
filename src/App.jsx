@@ -970,7 +970,9 @@ export default function App(){
    setNotice('پیام روی دستگاه ذخیره شد و به‌محض برگشت اتصال، خودکار ارسال می‌شود.');
    return true;
   };
-  if(messageType==='text'&&!fileUrl&&typeof navigator!=='undefined'&&!navigator.onLine)return appendPending();
+  const offline=typeof navigator!=='undefined'&&!navigator.onLine;
+  const earlierQueued=messageType==='text'&&!fileUrl&&readChatOutbox(session.user.id).length>0;
+  if(messageType==='text'&&!fileUrl&&(offline||earlierQueued))return appendPending();
   setBusy(true);
   try{
    const data=await chatRepository.sendMessage({conversationId,senderId:session.user.id,content,fileUrl,messageType,clientMessageId});
