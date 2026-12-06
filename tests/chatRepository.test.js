@@ -37,6 +37,46 @@ function makeClient({ insertResult, lookupResult } = {}) {
   };
 }
 
+function makeSavedItemsClient({ insertResult, selectResult } = {}) {
+  const calls = [];
+  return {
+    calls,
+    from(table) {
+      assert.equal(table, 'saved_message_items');
+      return {
+        insert(payload) {
+          calls.push({ method: 'insert', payload });
+          return {
+            select(columns) {
+              calls.push({ method: 'insert.select', columns });
+              return { single: async () => insertResult };
+            }
+          };
+        },
+        select(columns) {
+          calls.push({ method: 'select', columns });
+          return {
+            eq(column, value) {
+              calls.push({ method: 'eq', column, value });
+              return {
+                order(orderColumn, options) {
+                  calls.push({ method: 'order', column: orderColumn, options });
+                  return {
+                    limit(limit) {
+                      calls.push({ method: 'limit', limit });
+                      return Promise.resolve(selectResult);
+                    }
+                  };
+                }
+              };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
 const message = {
   conversationId: '11111111-1111-4111-8111-111111111111',
   senderId: '22222222-2222-4222-8222-222222222222',
@@ -98,4 +138,42 @@ test('sendMessage rejects missing conversation or sender before making a request
 test('repository without a client reports an unavailable database connection', () => {
   const repository = createChatRepository(null);
   assert.throws(() => repository.sendMessage(message), /اتصال پایگاه داده در دسترس نیست/);
+});
+
+
+test('saveSelfMessage trims text and stores a per-user note', async () => {
+  const expected = { id: 'saved-1', content: 'remember this', message_type: 'text' };
+  const client = makeSavedItemsClient({ insertResult: { data: expected, error: null } });
+  const result = await createChatRepository(client).saveSelfMessage({
+    userId: '22222222-2222-4222-8222-222222222222',
+    content: '  remember this  '
+  });
+
+  assert.deepEqual(result, expected);
+  assert.deepEqual(client.calls[0].payload, {
+    user_id: '22222222-2222-4222-8222-222222222222',
+    content: 'remember this',
+    message_type: 'text',
+    metadata: { origin: 'self-chat' }
+  });
+});
+
+test('saveSelfMessage rejects empty notes without writing to the database', async () => {
+  const client = makeSavedItemsClient({ insertResult: { data: null, error: null } });
+  await assert.rejects(
+    createChatRepository(client).saveSelfMessage({ userId: '22222222-2222-4222-8222-222222222222', content: '   ' }),
+    /متن پیام خالی است/
+  );
+  assert.equal(client.calls.length, 0);
+});
+
+test('listSavedItems returns only the requested user rows and applies its limit', async () => {
+  const rows = [{ id: 'saved-1', content: 'private note', file_url: null, message_type: 'text', created_at: '2026-12-06T10:00:00Z' }];
+  const client = makeSavedItemsClient({ selectResult: { data: rows, error: null } });
+  const result = await createChatRepository(client).listSavedItems('22222222-2222-4222-8222-222222222222', 25);
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].content, 'private note');
+  assert.ok(client.calls.some(call => call.method === 'eq' && call.column === 'user_id' && call.value === '22222222-2222-4222-8222-222222222222'));
+  assert.ok(client.calls.some(call => call.method === 'limit' && call.limit === 25));
 });
