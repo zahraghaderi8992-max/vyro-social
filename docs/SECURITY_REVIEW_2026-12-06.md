@@ -36,6 +36,10 @@ The chat-files bucket is private and its object policies scope uploads/reads to 
 
 Security Advisor reports repeated per-row auth-function evaluation in sticker-pack and blocked-user policies. These can be optimized by wrapping stable auth calls such as auth.uid() in scalar subqueries, with policy-by-policy regression checks.
 
+## Telegram iOS parity status
+
+The checked-in chat stylesheet still identifies itself as inspired by Telegram Android 13.1.1. The server-side search and sender-permission fixes do not constitute an iOS visual redesign or complete Telegram feature parity. A deliberate iOS-oriented responsive pass and device-level review remain outstanding.
+
 ## Known chat capability gaps
 
 - Offline outbox currently persists text messages only; attachments, voice messages, and video notes are not queued.
