@@ -318,7 +318,7 @@ export default function App(){
    const senderIds=[...new Set(rows.map(m=>m.sender_id).filter(Boolean))];
    const {data:senderProfiles}=senderIds.length?await supabase.from('profiles').select('id,username,display_name,avatar_url,role,is_verified').in('id',senderIds):{data:[]};
    const senderMap=new Map((senderProfiles||[]).map(p=>[p.id,p]));
-   const filePaths=[...new Set(rows.map(m=>m.file_url||'').filter(path=>path&&!/^https?:\\/\\//i.test(path)))];
+   const filePaths=[...new Set(rows.map(m=>m.file_url||'').filter(path=>path&&!/^https?:\/\//i.test(path)))];
    let signedFiles=new Map();
    if(filePaths.length){
     const {data:signedRows}=await supabase.storage.from('chat-files').createSignedUrls(filePaths,3600);
@@ -1190,7 +1190,7 @@ export default function App(){
   const {data,error}=await supabase.from('messages').select('id,sender_id,content,file_url,message_type,created_at').eq('conversation_id',chatId).lt('created_at',before).order('created_at',{ascending:false}).limit(100);
   if(error){setNotice('بارگذاری پیام‌های قدیمی‌تر انجام نشد.');setHistoryLoading(false);return}
   const rows=[...(data||[])].reverse();
-  const paths=[...new Set(rows.map(m=>m.file_url||'').filter(path=>path&&!/^https?:\\/\\//i.test(path)))];
+  const paths=[...new Set(rows.map(m=>m.file_url||'').filter(path=>path&&!/^https?:\/\//i.test(path)))];
   let signedFiles=new Map();
   if(paths.length){
    const {data:signedRows}=await supabase.storage.from('chat-files').createSignedUrls(paths,3600);
