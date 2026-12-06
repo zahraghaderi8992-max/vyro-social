@@ -52,19 +52,11 @@ export function createChatRepository(client) {
     if (conversationsError) throw new Error('گفت‌وگوهای قبلی دریافت نشدند: ' + conversationsError.message);
     if (membersError) throw new Error('اعضای گفتگو دریافت نشدند: ' + membersError.message);
 
-    // Fetch one latest message per conversation; a global LIMIT can otherwise
-    // hide recent activity in conversations with a long history.
-    const latestRows = await Promise.all((conversations || []).map(async conversation => {
-      const { data, error } = await client.from('messages').select(MESSAGE_SELECT)
-        .eq('conversation_id', conversation.id)
-        .order('created_at', { ascending: false }).limit(1).maybeSingle();
-      if (error) {
-        console.warn('Latest message preview unavailable:', conversation.id, error.message);
-        return null;
-      }
-      return data || null;
-    }));
-    const rows = latestRows.filter(Boolean);
+    // A single RLS-aware RPC returns only the newest message in each chat.
+    // This avoids both a global message LIMIT and one network request per chat.
+    const { data: latestRows, error: latestError } = await client.rpc('vyro_chat_latest_messages');
+    if (latestError) console.warn('Latest chat previews are temporarily unavailable:', latestError.message);
+    const rows = latestError ? [] : (latestRows || []);
     const participants = memberDetails || [];
     const profileIds = [...new Set(participants.map(row => row.user_id).filter(Boolean))];
     let profilesById = new Map();
