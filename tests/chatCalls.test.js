@@ -1,27 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getVyroIceServers } from '../src/modules/chat/chatCallConfig.js';
+import { getVyroIceServers, resolveVyroIceServers } from '../src/modules/chat/chatCallConfig.js';
 
 test('call ICE configuration includes public STUN servers by default', () => {
-  const servers = getVyroIceServers({});
+  const servers = getVyroIceServers();
   assert.equal(servers.length, 1);
   assert.deepEqual(servers[0].urls, ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302']);
 });
 
-test('call ICE configuration adds configured TURN endpoints and credentials', () => {
-  const servers = getVyroIceServers({
-    VITE_TURN_URL: 'turn:turn.example.com:3478, turns:turn.example.com:5349 ',
-    VITE_TURN_USERNAME: 'vyro-user',
-    VITE_TURN_CREDENTIAL: 'test-secret'
-  });
+test('TURN credentials returned by the authenticated function are added to ICE configuration', async () => {
+  const supabase = { functions: { invoke: async name => ({
+    data: { urls: ['turn:turn.example.com:3478'], username: 'expiry:user', credential: 'ephemeral-password' },
+    error: null
+  }) } };
+  const servers = await resolveVyroIceServers(supabase);
   assert.equal(servers.length, 2);
   assert.deepEqual(servers[1], {
-    urls: ['turn:turn.example.com:3478', 'turns:turn.example.com:5349'],
-    username: 'vyro-user',
-    credential: 'test-secret'
+    urls: ['turn:turn.example.com:3478'],
+    username: 'expiry:user',
+    credential: 'ephemeral-password'
   });
 });
 
-test('empty TURN configuration never adds an incomplete TURN entry', () => {
-  assert.equal(getVyroIceServers({ VITE_TURN_URL: ' , ' }).length, 1);
+test('call configuration safely falls back to STUN if TURN credentials are not configured', async () => {
+  const supabase = { functions: { invoke: async () => ({ data: null, error: { message: 'not configured' } }) } };
+  const servers = await resolveVyroIceServers(supabase);
+  assert.equal(servers.length, 1);
+});
+
+test('call configuration works without a Supabase functions client', async () => {
+  assert.equal((await resolveVyroIceServers(null)).length, 1);
 });
