@@ -23,6 +23,7 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
   const [call, setCall] = useState(null);
   const [error, setError] = useState('');
   const callRef = useRef(null);
+  const startingRef = useRef(false);
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
@@ -52,6 +53,7 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
     pendingIceRef.current = [];
     localIceQueueRef.current = [];
     callRef.current = null;
+    startingRef.current = false;
     setCall(null);
     if (showError) setError(showError);
   }, []);
@@ -169,11 +171,12 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
   const startCall = useCallback(async (conversationId, peerName, kind = 'audio') => {
     setError('');
     if (!enabled || !supabase || !userId) { setError('برای تماس باید وارد حساب آنلاین وایرو شوی.'); return; }
-    if (callRef.current) { setError('در حال حاضر یک تماس فعال یا در انتظار پاسخ داری.'); return; }
+    if (callRef.current || startingRef.current) { setError('در حال حاضر یک تماس فعال یا در انتظار پاسخ داری.'); return; }
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
       setError('تماس در این مرورگر در دسترس نیست؛ از نسخهٔ HTTPS و مرورگر به‌روز استفاده کن.');
       return;
     }
+    startingRef.current = true;
     try {
       const { data: members, error: membersError } = await supabase.from('conversation_members')
         .select('user_id').eq('conversation_id', conversationId);
@@ -202,12 +205,13 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
       }, 45000);
     } catch (err) {
       clearCall(mediaError(err));
-    }
+    } finally { startingRef.current = false; }
   }, [clearCall, createPeer, enabled, flushLocalIce, sendSignal, supabase, updateCall, userId]);
 
   const acceptCall = useCallback(async () => {
     const current = callRef.current;
-    if (!current?.incoming || !current.offer) return;
+    if (!current?.incoming || !current.offer || startingRef.current) return;
+    startingRef.current = true;
     setError('');
     try {
       const iceServers = await resolveVyroIceServers(supabase);
@@ -232,8 +236,8 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
     } catch (err) {
       sendSignal(current.peerId, { signalType: 'reject', conversationId: current.conversationId, callId: current.callId }).catch(() => {});
       clearCall(mediaError(err));
-    }
-  }, [clearCall, createPeer, flushLocalIce, flushPendingIce, sendSignal, updateCall]);
+    } finally { startingRef.current = false; }
+  }, [clearCall, createPeer, flushLocalIce, flushPendingIce, sendSignal, supabase, updateCall]);
 
   const declineCall = useCallback(async () => {
     const current = callRef.current;
@@ -272,7 +276,7 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
   signalHandlerRef.current = async payload => {
     if (!payload || payload.to !== userId || payload.from === userId || !payload.callId) return;
     if (payload.signalType === 'offer') {
-      if (callRef.current) {
+      if (callRef.current || startingRef.current) {
         sendSignal(payload.from, { signalType: 'busy', conversationId: payload.conversationId, callId: payload.callId }).catch(() => {});
         return;
       }
