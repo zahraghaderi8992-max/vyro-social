@@ -386,7 +386,7 @@ export default function App(){
    try{
     const rows=await chatRepository.searchMessages({conversationId:chatId,query:term,limit:100});
     if(!active)return;
-    const filePaths=[...new Set(rows.map(row=>row.file_url||'').filter(path=>path&&!/^https?:\\/\\//i.test(path)))];
+    const filePaths=[...new Set(rows.map(row=>row.file_url||'').filter(path=>path&&!/^https?:\/\//i.test(path)))];
     let signedByPath=new Map();
     if(filePaths.length){
      const {data:signedRows}=await supabase.storage.from('chat-files').createSignedUrls(filePaths,3600);
@@ -403,7 +403,7 @@ export default function App(){
      const rawUrl=row.file_url||'';
      return {
       id:row.id,sender_id:row.sender_id,from:row.sender_id===session.user.id?'me':'them',
-      text:row.content||'',file_url:rawUrl&&!/^https?:\\/\\//i.test(rawUrl)?(signedByPath.get(rawUrl)||''):rawUrl,
+      text:row.content||'',file_url:rawUrl&&!/^https?:\/\//i.test(rawUrl)?(signedByPath.get(rawUrl)||''):rawUrl,
       file_path:rawUrl,message_type:row.message_type||'text',created_at:row.created_at,
       time:new Date(row.created_at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'}),
       sender_username:profilesById.get(row.sender_id)?.username||''
