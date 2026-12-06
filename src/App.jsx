@@ -603,8 +603,10 @@ export default function App(){
   let refreshTimer=null;
   let syncTimer=null;
   let inFlight=false;
+  let refreshPending=false;
   const loadChats=async()=>{
-   if(!active||inFlight)return;
+   if(!active)return;
+   if(inFlight){refreshPending=true;return}
    inFlight=true;
    try{
     const currentName=(session.user?.user_metadata?.username||session.user?.email?.split('@')[0]||'').toLowerCase();
@@ -613,7 +615,10 @@ export default function App(){
     setConversations(current=>[...mapped,...current.filter(row=>String(row.id).startsWith('local-'))]);
    }catch(error){
     if(active)console.warn('Background chat synchronization failed:',error?.message||error);
-   }finally{inFlight=false}
+   }finally{
+    inFlight=false;
+    if(active&&refreshPending){refreshPending=false;scheduleRefresh()}
+   }
   };
   const scheduleRefresh=()=>{
    if(refreshTimer)window.clearTimeout(refreshTimer);
