@@ -238,6 +238,9 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
       });
       updateCall({ answerSent: true });
       await flushLocalIce();
+      timeoutRef.current = setTimeout(() => {
+        if (peerRef.current && peerRef.current.connectionState !== 'connected') clearCall('اتصال رسانه برقرار نشد؛ شبکه یا تنظیم TURN را بررسی کن.');
+      }, 25000);
     } catch (err) {
       sendSignal(current.peerId, { signalType: 'reject', conversationId: current.conversationId, callId: current.callId }).catch(() => {});
       clearCall(mediaError(err));
@@ -285,17 +288,20 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
         sendSignal(payload.from, { signalType: 'busy', conversationId: payload.conversationId, callId: payload.callId }).catch(() => {});
         return;
       }
-      const { data: profile } = await supabase.from('profiles').select('username,display_name,avatar_url')
-        .eq('id', payload.from).maybeSingle();
       const info = {
         callId: payload.callId, conversationId: payload.conversationId, peerId: payload.from,
-        peerName: profile?.display_name || profile?.username || 'مخاطب',
+        peerName: 'مخاطب',
         kind: payload.kind === 'video' ? 'video' : 'audio', status: 'incoming',
         localStream: null, remoteStream: null, muted: false, cameraOff: false,
         incoming: true, offer: payload.sdp
       };
       callRef.current = info;
       setCall(info);
+      supabase.from('profiles').select('username,display_name,avatar_url')
+        .eq('id', payload.from).maybeSingle()
+        .then(({ data: profile }) => {
+          if (callRef.current?.callId === payload.callId) updateCall({ peerName: profile?.display_name || profile?.username || 'مخاطب' });
+        }).catch(() => {});
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       timeoutRef.current = setTimeout(() => {
         if (callRef.current?.callId === payload.callId && callRef.current.incoming) clearCall();
@@ -312,6 +318,9 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
         timeoutRef.current = null;
         updateCall({ status: 'connecting' });
+        timeoutRef.current = setTimeout(() => {
+          if (peerRef.current && peerRef.current.connectionState !== 'connected') clearCall('اتصال رسانه برقرار نشد؛ شبکه یا تنظیم TURN را بررسی کن.');
+        }, 25000);
       } catch (err) { clearCall('پاسخ تماس معتبر نبود: ' + (err?.message || 'خطای اتصال')); }
     } else if (payload.signalType === 'candidate' && payload.candidate) {
       const candidate = new RTCIceCandidate(payload.candidate);
