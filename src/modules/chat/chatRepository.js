@@ -1,7 +1,6 @@
 /**
  * VYRO Chat data adapter.
- * Inbox previews are fetched per conversation so a busy group cannot hide
- * the latest message from a quieter private conversation.
+ * Inbox previews are fetched in one RLS-aware query to avoid per-chat requests.
  */
 const MESSAGE_SELECT = 'id,conversation_id,sender_id,content,file_url,message_type,created_at,client_message_id';
 const SAVED_SELECT = 'id,content,file_url,message_type,source_conversation_id,source_message_id,source_title,metadata,created_at';
@@ -56,7 +55,14 @@ export function createChatRepository(client) {
     const { data: latestRows, error: latestError } = await client.rpc('vyro_chat_latest_messages');
     if (latestError) console.warn('Latest chat previews are temporarily unavailable:', latestError.message);
     const rows = latestError ? [] : (latestRows || []);
+    const latestByConversation = new Map(rows.map(message => [message.conversation_id, message]));
     const participants = memberDetails || [];
+    const otherMemberByConversation = new Map();
+    for (const member of participants) {
+      if (member.user_id !== userId && !otherMemberByConversation.has(member.conversation_id)) {
+        otherMemberByConversation.set(member.conversation_id, member);
+      }
+    }
     const profileIds = [...new Set(participants.map(row => row.user_id).filter(Boolean))];
     let profilesById = new Map();
     if (profileIds.length) {
@@ -77,7 +83,7 @@ export function createChatRepository(client) {
     const signedByPath = await signFileUrls(rows);
 
     const mapped = (conversations || []).map(conversation => {
-      const latest = rows.find(message => message.conversation_id === conversation.id) || null;
+      const latest = latestByConversation.get(conversation.id) || null;
       const rawUrl = latest?.file_url || '';
       const type = latest?.message_type || 'text';
       const lastMessage = latest ? {
@@ -92,7 +98,7 @@ export function createChatRepository(client) {
         created_at: latest.created_at,
         time: new Date(latest.created_at).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
       } : null;
-      const otherRow = participants.find(member => member.conversation_id === conversation.id && member.user_id !== userId);
+      const otherRow = otherMemberByConversation.get(conversation.id) || null;
       const other = otherRow ? profilesById.get(otherRow.user_id) : null;
       const titleParts = (conversation.title || '').split('|');
       const fallbackName = conversation.type === 'private' && titleParts.length > 1
