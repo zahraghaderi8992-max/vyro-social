@@ -116,6 +116,8 @@ export default function App(){
  const [chatDraft,setChatDraft]=useState('');
  const [chatMessageSearch,setChatMessageSearch]=useState('');
  const [chatSearchOpen,setChatSearchOpen]=useState(false);
+ const [chatSearchResults,setChatSearchResults]=useState(null);
+ const [chatSearchLoading,setChatSearchLoading]=useState(false);
  const [messageMenuId,setMessageMenuId]=useState(null);
  const [selectedMessageIds,setSelectedMessageIds]=useState([]);
  const [selectedConversationIds,setSelectedConversationIds]=useState([]);
@@ -372,6 +374,47 @@ export default function App(){
    setConversations(v=>v.map(x=>x.id===chatId?{...x,messages:mergedMessages,last:pendingLast?.text||last?.text||x.last,time:pendingLast?.time||last?.time||x.time,lastMessageAt:pendingLast?.created_at||last?.created_at||x.lastMessageAt}:x));
   };
   refresh();const channel=supabase.channel('vyro-chat-'+chatId).on('postgres_changes',{event:'*',schema:'public',table:'messages',filter:'conversation_id=eq.'+chatId},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'message_reactions'},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'conversation_pins',filter:'conversation_id=eq.'+chatId},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},()=>refresh()).subscribe();const onVisibility=()=>{if(document.visibilityState==='visible')refresh()};document.addEventListener('visibilitychange',onVisibility);const timer=window.setInterval(refresh,60000);return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility);supabase.removeChannel(channel)}},[session?.user?.id,chatId,tab]);
+ useEffect(()=>{
+  const term=chatMessageSearch.trim();
+  if(!term||!chatId||String(chatId).startsWith('local-')||String(chatId).startsWith('vyro-service-')||!session?.user?.id||!supabaseReady){
+   setChatSearchResults(null);setChatSearchLoading(false);return;
+  }
+  let active=true;
+  setChatSearchResults(null);
+  const timer=window.setTimeout(async()=>{
+   setChatSearchLoading(true);
+   try{
+    const rows=await chatRepository.searchMessages({conversationId:chatId,query:term,limit:100});
+    if(!active)return;
+    const filePaths=[...new Set(rows.map(row=>row.file_url||'').filter(path=>path&&!/^https?:\\/\\//i.test(path)))];
+    let signedByPath=new Map();
+    if(filePaths.length){
+     const {data:signedRows}=await supabase.storage.from('chat-files').createSignedUrls(filePaths,3600);
+     signedByPath=new Map((signedRows||[]).map(row=>[row.path,row.signedUrl]).filter(item=>item[1]));
+    }
+    const senderIds=[...new Set(rows.map(row=>row.sender_id).filter(Boolean))];
+    let profilesById=new Map();
+    if(senderIds.length){
+     const {data:profiles}=await supabase.from('profiles').select('id,username').in('id',senderIds);
+     profilesById=new Map((profiles||[]).map(profile=>[profile.id,profile]));
+    }
+    if(!active)return;
+    setChatSearchResults(rows.map(row=>{
+     const rawUrl=row.file_url||'';
+     return {
+      id:row.id,sender_id:row.sender_id,from:row.sender_id===session.user.id?'me':'them',
+      text:row.content||'',file_url:rawUrl&&!/^https?:\\/\\//i.test(rawUrl)?(signedByPath.get(rawUrl)||''):rawUrl,
+      file_path:rawUrl,message_type:row.message_type||'text',created_at:row.created_at,
+      time:new Date(row.created_at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'}),
+      sender_username:profilesById.get(row.sender_id)?.username||''
+     };
+    }));
+   }catch(error){
+    if(active){setChatSearchResults([]);setNotice('جست‌وجو در تاریخچهٔ گفتگو انجام نشد: '+(error?.message||'خطای نامشخص'))}
+   }finally{if(active)setChatSearchLoading(false)}
+  },280);
+  return()=>{active=false;window.clearTimeout(timer)};
+ },[chatMessageSearch,chatId,session?.user?.id,supabaseReady]);
  useEffect(()=>{
   if(!session?.user?.id||!supabaseReady){setArchivedChatIds([]);setPinnedConversationIds([]);setSavedChatMessages([]);return}
   let active=true;
