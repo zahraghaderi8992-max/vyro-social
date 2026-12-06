@@ -604,6 +604,7 @@ export default function App(){
   let syncTimer=null;
   let inFlight=false;
   let refreshPending=false;
+  let realtimeConnected=false;
   const loadChats=async()=>{
    if(!active)return;
    if(inFlight){refreshPending=true;return}
@@ -631,8 +632,8 @@ export default function App(){
    .on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},scheduleRefresh)
    .subscribe(status=>{
     if(!active)return;
-    if(status==='SUBSCRIBED')loadChats();
-    else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED')console.warn('Vyro chat realtime status:',status);
+    if(status==='SUBSCRIBED'){realtimeConnected=true;loadChats()}
+    else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){realtimeConnected=false;console.warn('Vyro chat realtime status:',status)}
    });
   const refreshOnReturn=()=>{
    if(typeof document==='undefined'||document.visibilityState==='visible')loadChats();
@@ -641,8 +642,8 @@ export default function App(){
   window.addEventListener('online',refreshOnReturn);
   document.addEventListener('visibilitychange',refreshOnReturn);
   loadChats();
-  // Catch up after browser sleep or temporary realtime interruptions.
-  syncTimer=window.setInterval(()=>{if(document.visibilityState==='visible')loadChats()},45000);
+  // Poll only while realtime is disconnected; normal operation stays event-driven.
+  syncTimer=window.setInterval(()=>{if(!realtimeConnected&&document.visibilityState==='visible')loadChats()},30000);
   return()=>{
    active=false;
    if(refreshTimer)window.clearTimeout(refreshTimer);
