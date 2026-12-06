@@ -5,6 +5,7 @@ on:
     branches: [main, web-signup-fix, vasl-inspired-ai-muzio]
     paths:
       - 'src/**'
+      - 'tests/**'
       - 'public/**'
       - 'package.json'
       - 'package-lock.json'
