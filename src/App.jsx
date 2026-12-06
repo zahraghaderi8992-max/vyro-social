@@ -994,7 +994,10 @@ export default function App(){
    }));
    return true;
   }catch(error){
-   if(messageType==='text'&&!fileUrl&&isChatNetworkError(error))return appendPending();
+   if(messageType==='text'&&!fileUrl&&isChatNetworkError(error)){
+    const queued=appendPending();
+    return queued;
+   }
    setNotice('پیام ارسال نشد: '+(error.message||'دسترسی گفتگو یا فایل را بررسی کن.'));
    return false;
   }finally{setBusy(false)}
