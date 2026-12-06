@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import createChatRepository from '../src/modules/chat/chatRepository.js';
+
+function makeClient({ insertResult, lookupResult } = {}) {
+  const calls = [];
+  return {
+    calls,
+    from(table) {
+      assert.equal(table, 'messages');
+      return {
+        insert(payload) {
+          calls.push({ method: 'insert', payload });
+          return {
+            select(columns) {
+              calls.push({ method: 'insert.select', columns });
+              return { single: async () => insertResult };
+            }
+          };
+        },
+        select(columns) {
+          calls.push({ method: 'select', columns });
+          return {
+            eq(column, value) {
+              calls.push({ method: 'eq', column, value });
+              return {
+                eq(nextColumn, nextValue) {
+                  calls.push({ method: 'eq', column: nextColumn, value: nextValue });
+                  return { maybeSingle: async () => lookupResult };
+                }
+              };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+const message = {
+  conversationId: 'conversation-1',
+  senderId: 'user-1',
+  content: 'hello',
+  messageType: 'text',
+  clientMessageId: 'client-message-1'
+};
+
+test('sendMessage inserts a message with its stable client id', async () => {
+  const expected = { id: 'message-1', created_at: '2026-12-06T10:00:00Z', client_message_id: message.clientMessageId };
+  const client = makeClient({ insertResult: { data: expected, error: null } });
+  const result = await createChatRepository(client).sendMessage(message);
+
+  assert.deepEqual(result, expected);
+  assert.deepEqual(client.calls[0].payload, {
+    conversation_id: message.conversationId,
+    sender_id: message.senderId,
+    content: message.content,
+    file_url: null,
+    message_type: 'text',
+    client_message_id: message.clientMessageId
+  });
+});
+
+test('sendMessage resolves a duplicate retry by looking up the stable client id', async () => {
+  const expected = { id: 'message-existing', created_at: '2026-12-06T10:00:00Z', client_message_id: message.clientMessageId };
+  const duplicateError = { code: '23505', message: 'duplicate key' };
+  const client = makeClient({
+    insertResult: { data: null, error: duplicateError },
+    lookupResult: { data: expected, error: null }
+  });
+
+  const result = await createChatRepository(client).sendMessage(message);
+
+  assert.deepEqual(result, expected);
+  assert.ok(client.calls.some(call => call.method === 'eq' && call.column === 'sender_id' && call.value === message.senderId));
+  assert.ok(client.calls.some(call => call.method === 'eq' && call.column === 'client_message_id' && call.value === message.clientMessageId));
+});
+
+test('sendMessage propagates non-duplicate database errors', async () => {
+  const databaseError = { code: '42501', message: 'not a conversation member' };
+  const client = makeClient({ insertResult: { data: null, error: databaseError } });
+
+  await assert.rejects(
+    createChatRepository(client).sendMessage(message),
+    error => error === databaseError
+  );
+});
+
+test('sendMessage rejects missing conversation or sender before making a request', async () => {
+  const client = makeClient({ insertResult: { data: null, error: null } });
+  const repository = createChatRepository(client);
+
+  await assert.rejects(repository.sendMessage({ ...message, conversationId: null }), /گفت‌وگو یا فرستنده مشخص نیست/);
+  await assert.rejects(repository.sendMessage({ ...message, senderId: null }), /گفت‌وگو یا فرستنده مشخص نیست/);
+  assert.equal(client.calls.length, 0);
+});
+
+test('repository without a client reports an unavailable database connection', () => {
+  const repository = createChatRepository(null);
+  assert.throws(() => repository.sendMessage(message), /اتصال پایگاه داده در دسترس نیست/);
+});
