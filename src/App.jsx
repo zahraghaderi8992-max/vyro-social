@@ -732,11 +732,18 @@ export default function App(){
    if(refreshTimer)window.clearTimeout(refreshTimer);
    refreshTimer=window.setTimeout(loadChats,350);
   };
+  const refreshChatSettings=async()=>{
+   const {data,error}=await supabase.from('conversation_user_settings').select('conversation_id,archived,pinned').eq('user_id',userId);
+   if(!active||error)return;
+   setArchivedChatIds((data||[]).filter(row=>row.archived).map(row=>row.conversation_id));
+   setPinnedConversationIds((data||[]).filter(row=>row.pinned).map(row=>row.conversation_id));
+  };
   const channel=supabase.channel('vyro-chat-live-'+userId)
    .on('postgres_changes',{event:'*',schema:'public',table:'messages'},scheduleRefresh)
    .on('postgres_changes',{event:'*',schema:'public',table:'conversations'},scheduleRefresh)
    .on('postgres_changes',{event:'*',schema:'public',table:'conversation_members'},scheduleRefresh)
    .on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},scheduleRefresh)
+   .on('postgres_changes',{event:'*',schema:'public',table:'conversation_user_settings',filter:'user_id=eq.'+userId},()=>{scheduleRefresh();refreshChatSettings()})
    .subscribe(status=>{
     if(!active)return;
     if(status==='SUBSCRIBED'){realtimeConnected=true;loadChats()}
