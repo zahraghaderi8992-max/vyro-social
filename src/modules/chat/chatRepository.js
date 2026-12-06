@@ -1,9 +1,9 @@
 /**
  * VYRO Chat data adapter.
- * Conversations remain visible even if optional profile enrichment, unread counts,
- * or signed attachment URLs are temporarily unavailable.
+ * Inbox previews are fetched per conversation so a busy group cannot hide
+ * the latest message from a quieter private conversation.
  */
-const MESSAGE_SELECT = 'id,conversation_id,sender_id,content,file_url,message_type,created_at';
+const MESSAGE_SELECT = 'id,conversation_id,sender_id,content,file_url,message_type,created_at,client_message_id';
 const SAVED_SELECT = 'id,content,file_url,message_type,source_conversation_id,source_message_id,source_title,metadata,created_at';
 
 export function createChatRepository(client) {
@@ -45,16 +45,26 @@ export function createChatRepository(client) {
 
     const ids = [...new Set([...memberIds, ...owned.map(row => row.id)])];
     if (!ids.length) return [];
-    const [{ data: conversations, error: conversationsError }, { data: messageRows, error: messagesError }, { data: memberDetails, error: membersError }] = await Promise.all([
-      client.from('conversations').select('id,type,title,created_at,created_by').in('id', ids).order('created_at', { ascending: false }),
-      client.from('messages').select(MESSAGE_SELECT).in('conversation_id', ids).order('created_at', { ascending: false }).limit(1000),
+    const [{ data: conversations, error: conversationsError }, { data: memberDetails, error: membersError }] = await Promise.all([
+      client.from('conversations').select('id,type,title,created_at,created_by').in('id', ids),
       client.from('conversation_members').select('conversation_id,user_id').in('conversation_id', ids)
     ]);
     if (conversationsError) throw new Error('گفت‌وگوهای قبلی دریافت نشدند: ' + conversationsError.message);
     if (membersError) throw new Error('اعضای گفتگو دریافت نشدند: ' + membersError.message);
-    if (messagesError) console.warn('Chat list loaded without message previews:', messagesError.message);
 
-    const rows = messagesError ? [] : (messageRows || []);
+    // Fetch one latest message per conversation; a global LIMIT can otherwise
+    // hide recent activity in conversations with a long history.
+    const latestRows = await Promise.all((conversations || []).map(async conversation => {
+      const { data, error } = await client.from('messages').select(MESSAGE_SELECT)
+        .eq('conversation_id', conversation.id)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (error) {
+        console.warn('Latest message preview unavailable:', conversation.id, error.message);
+        return null;
+      }
+      return data || null;
+    }));
+    const rows = latestRows.filter(Boolean);
     const participants = memberDetails || [];
     const profileIds = [...new Set(participants.map(row => row.user_id).filter(Boolean))];
     let profilesById = new Map();
@@ -76,21 +86,21 @@ export function createChatRepository(client) {
     const signedByPath = await signFileUrls(rows);
 
     const mapped = (conversations || []).map(conversation => {
-      const thread = rows.filter(message => message.conversation_id === conversation.id).reverse().map(message => {
-        const rawUrl = message.file_url || '';
-        const type = message.message_type || 'text';
-        return {
-          id: message.id,
-          sender_id: message.sender_id,
-          from: message.sender_id === userId ? 'me' : 'them',
-          text: message.content || '',
-          file_url: rawUrl && !/^https?:\/\//i.test(rawUrl) ? (signedByPath.get(rawUrl) || '') : rawUrl,
-          file_path: rawUrl,
-          message_type: type,
-          created_at: message.created_at,
-          time: new Date(message.created_at).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
-        };
-      });
+      const latest = rows.find(message => message.conversation_id === conversation.id) || null;
+      const rawUrl = latest?.file_url || '';
+      const type = latest?.message_type || 'text';
+      const lastMessage = latest ? {
+        id: latest.id,
+        sender_id: latest.sender_id,
+        client_message_id: latest.client_message_id || null,
+        from: latest.sender_id === userId ? 'me' : 'them',
+        text: latest.content || '',
+        file_url: rawUrl && !/^https?:\/\//i.test(rawUrl) ? (signedByPath.get(rawUrl) || '') : rawUrl,
+        file_path: rawUrl,
+        message_type: type,
+        created_at: latest.created_at,
+        time: new Date(latest.created_at).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
+      } : null;
       const otherRow = participants.find(member => member.conversation_id === conversation.id && member.user_id !== userId);
       const other = otherRow ? profilesById.get(otherRow.user_id) : null;
       const titleParts = (conversation.title || '').split('|');
@@ -100,12 +110,11 @@ export function createChatRepository(client) {
       const displayName = conversation.type === 'private'
         ? (other?.username || other?.display_name || fallbackName)
         : (conversation.title || 'گفت‌وگو');
-      const last = thread[thread.length - 1];
-      const lastPreview = last?.text || (last?.message_type === 'image' ? '📷 تصویر' : last?.message_type === 'video' ? '🎬 ویدئو' : last?.message_type === 'audio' || last?.message_type === 'voice' ? '🎙 پیام صوتی' : last?.message_type === 'file' ? '📎 فایل' : 'گفت‌وگوی تازه');
+      const lastPreview = lastMessage?.text || (type === 'image' ? '📷 تصویر' : type === 'video' || type === 'video_note' ? '🎬 ویدئو' : type === 'audio' || type === 'voice' ? '🎙 پیام صوتی' : type === 'file' ? '📎 فایل' : type === 'sticker' ? '✨ استیکر' : 'گفت‌وگوی تازه');
       return {
         id: conversation.id,
         createdAt: conversation.created_at,
-        lastMessageAt: last?.created_at || conversation.created_at,
+        lastMessageAt: latest?.created_at || conversation.created_at,
         type: conversation.type === 'private' ? 'direct' : conversation.type,
         createdBy: conversation.created_by,
         name: displayName,
@@ -115,22 +124,30 @@ export function createChatRepository(client) {
         role: other?.role || 'user',
         is_verified: other?.is_verified === true,
         last: lastPreview,
-        time: last?.time || '',
+        time: lastMessage?.time || '',
         unread: unreadCounts.get(conversation.id) || 0,
-        messages: thread
+        messages: lastMessage ? [lastMessage] : []
       };
     });
-    // Telegram-style inbox ordering: the most recently active conversation stays first.
     return mapped.sort((a,b)=>(new Date(b.lastMessageAt||b.createdAt||0).getTime()||0)-(new Date(a.lastMessageAt||a.createdAt||0).getTime()||0));
   }
 
-  async function sendMessage({ conversationId, senderId, content = '', fileUrl = null, messageType = 'text' }) {
+  async function sendMessage({ conversationId, senderId, content = '', fileUrl = null, messageType = 'text', clientMessageId = null }) {
     if (!conversationId || !senderId) throw new Error('گفت‌وگو یا فرستنده مشخص نیست.');
-    const { data, error } = await client.from('messages')
-      .insert({ conversation_id: conversationId, sender_id: senderId, content: content || null, file_url: fileUrl, message_type: messageType })
-      .select('id,created_at').single();
-    if (error) throw error;
-    return data;
+    const payload = { conversation_id: conversationId, sender_id: senderId, content: content || null, file_url: fileUrl, message_type: messageType };
+    if (clientMessageId) payload.client_message_id = clientMessageId;
+    const { data, error } = await client.from('messages').insert(payload)
+      .select('id,created_at,client_message_id').single();
+    if (!error) return data;
+    // A timed-out request may have reached Postgres. Resolve retries by their
+    // stable client id instead of creating a duplicate message.
+    if (clientMessageId && error.code === '23505') {
+      const { data: existing, error: lookupError } = await client.from('messages')
+        .select('id,created_at,client_message_id')
+        .eq('sender_id', senderId).eq('client_message_id', clientMessageId).maybeSingle();
+      if (!lookupError && existing) return existing;
+    }
+    throw error;
   }
 
   async function saveSelfMessage({ userId, content }) {
