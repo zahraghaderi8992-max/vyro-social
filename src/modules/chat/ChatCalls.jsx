@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, Video, X } from 'lucide-react';
 import './chat-calls.css';
-import { getVyroIceServers } from './chatCallConfig';
+import { resolveVyroIceServers } from './chatCallConfig';
 
 function makeId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -118,8 +118,8 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
     }
   }, [sendSignal]);
 
-  const createPeer = useCallback(callInfo => {
-    const peer = new RTCPeerConnection({ iceServers: getVyroIceServers(import.meta.env) });
+  const createPeer = useCallback((callInfo, iceServers) => {
+    const peer = new RTCPeerConnection({ iceServers });
     peerRef.current = peer;
     remoteStreamRef.current = new MediaStream();
     peer.onicecandidate = event => {
@@ -181,12 +181,13 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
       const peerId = (members || []).map(row => row.user_id).find(id => id !== userId);
       if (!peerId) throw new Error('مخاطب این گفت‌وگوی خصوصی پیدا نشد.');
       const callId = makeId();
+      const iceServers = await resolveVyroIceServers(supabase);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: kind === 'video' });
       localStreamRef.current = stream;
       const info = { callId, conversationId, peerId, peerName: peerName || 'مخاطب', kind, status: 'calling', localStream: stream, remoteStream: null, muted: false, cameraOff: false, incoming: false };
       callRef.current = info;
       setCall(info);
-      const peer = createPeer(info);
+      const peer = createPeer(info, iceServers);
       stream.getTracks().forEach(track => peer.addTrack(track, stream));
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
@@ -209,10 +210,11 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
     if (!current?.incoming || !current.offer) return;
     setError('');
     try {
+      const iceServers = await resolveVyroIceServers(supabase);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: current.kind === 'video' });
       localStreamRef.current = stream;
       updateCall({ status: 'connecting', localStream: stream });
-      const peer = createPeer(current);
+      const peer = createPeer(current, iceServers);
       stream.getTracks().forEach(track => peer.addTrack(track, stream));
       await peer.setRemoteDescription(current.offer);
       await flushPendingIce();
