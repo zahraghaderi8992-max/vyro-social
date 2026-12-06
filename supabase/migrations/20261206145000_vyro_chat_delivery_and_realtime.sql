@@ -1,4 +1,6 @@
 -- Idempotent client message IDs allow safe retries after uncertain network failures.
+alter table public.conversation_user_settings
+  add column if not exists pinned boolean not null default false;
 alter table public.messages
   add column if not exists client_message_id uuid;
 
