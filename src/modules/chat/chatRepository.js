@@ -8,7 +8,7 @@ const SAVED_SELECT = 'id,content,file_url,message_type,source_conversation_id,so
 export function createChatRepository(client) {
   if (!client) {
     const unavailable = () => { throw new Error('اتصال پایگاه داده در دسترس نیست.'); };
-    return { listConversations: unavailable, sendMessage: unavailable, saveSelfMessage: unavailable, listSavedItems: unavailable };
+    return { listConversations: unavailable, sendMessage: unavailable, searchMessages: unavailable, saveSelfMessage: unavailable, listSavedItems: unavailable };
   }
 
   async function signFileUrls(rows, field = 'file_url') {
@@ -147,6 +147,20 @@ export function createChatRepository(client) {
     throw error;
   }
 
+  async function searchMessages({ conversationId, query, limit = 100 }) {
+    const term = String(query || '').trim();
+    if (!conversationId || !term) return [];
+    const safeLimit = Math.max(1, Math.min(Number(limit) || 100, 100));
+    const { data, error } = await client.from('messages')
+      .select(MESSAGE_SELECT)
+      .eq('conversation_id', conversationId)
+      .ilike('content', '%' + term + '%')
+      .order('created_at', { ascending: false })
+      .limit(safeLimit);
+    if (error) throw error;
+    return data || [];
+  }
+
   async function saveSelfMessage({ userId, content }) {
     if (!userId || !String(content || '').trim()) throw new Error('متن پیام خالی است.');
     const { data, error } = await client.from('saved_message_items')
@@ -169,7 +183,7 @@ export function createChatRepository(client) {
     });
   }
 
-  return { listConversations, sendMessage, saveSelfMessage, listSavedItems };
+  return { listConversations, sendMessage, searchMessages, saveSelfMessage, listSavedItems };
 }
 
 export default createChatRepository;
