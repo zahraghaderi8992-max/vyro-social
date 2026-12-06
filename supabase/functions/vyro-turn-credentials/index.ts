@@ -27,7 +27,7 @@ Deno.serve(async (req: Request) => {
 
   const authorization = req.headers.get("Authorization");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
   const turnUrls = (Deno.env.get("TURN_URL") || "").split(",").map(value => value.trim()).filter(Boolean);
   const sharedSecret = Deno.env.get("TURN_SHARED_SECRET");
 
