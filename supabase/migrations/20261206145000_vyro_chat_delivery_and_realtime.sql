@@ -31,3 +31,81 @@ begin
   end if;
 end
 $$;
+
+-- Create a conversation and its membership rows atomically. Private chats are
+-- serialized by a pair lock to prevent duplicate threads from simultaneous taps.
+create or replace function public.vyro_create_conversation(
+  p_type text,
+  p_title text,
+  p_member_ids uuid[] default '{}'::uuid[]
+)
+returns table(id uuid,type text,title text,created_at timestamptz,created_by uuid)
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_other_id uuid;
+  v_conversation public.conversations%rowtype;
+  v_members uuid[];
+  v_other_count integer;
+begin
+  if v_user_id is null then
+    raise exception 'برای ساخت گفتگو باید وارد حساب شوی.' using errcode = '42501';
+  end if;
+  if p_type not in ('private','group','channel') then
+    raise exception 'نوع گفتگو معتبر نیست.' using errcode = '22023';
+  end if;
+  if nullif(btrim(coalesce(p_title,'')),'') is null then
+    raise exception 'عنوان گفتگو نمی‌تواند خالی باشد.' using errcode = '22023';
+  end if;
+
+  select coalesce(array_agg(distinct member_id), '{}'::uuid[])
+    into v_members
+  from unnest(coalesce(p_member_ids, '{}'::uuid[])) as member_id
+  where member_id is not null and member_id <> v_user_id;
+
+  if p_type = 'private' then
+    select count(*), min(member_id::text)::uuid
+      into v_other_count, v_other_id
+    from unnest(v_members) as member_id;
+    if v_other_count <> 1 then
+      raise exception 'گفتگوی خصوصی باید دقیقاً یک مخاطب دیگر داشته باشد.' using errcode = '22023';
+    end if;
+
+    perform pg_advisory_xact_lock(
+      hashtextextended(least(v_user_id::text,v_other_id::text)||':'||greatest(v_user_id::text,v_other_id::text),0)
+    );
+
+    select c.* into v_conversation
+    from public.conversations c
+    where c.type='private'
+      and exists (select 1 from public.conversation_members cm where cm.conversation_id=c.id and cm.user_id=v_user_id)
+      and exists (select 1 from public.conversation_members cm where cm.conversation_id=c.id and cm.user_id=v_other_id)
+      and (select count(*) from public.conversation_members cm where cm.conversation_id=c.id)=2
+    order by c.created_at desc
+    limit 1;
+
+    if found then
+      return query select v_conversation.id,v_conversation.type,v_conversation.title,v_conversation.created_at,v_conversation.created_by;
+      return;
+    end if;
+  elsif p_type='group' and cardinality(v_members)=0 then
+    raise exception 'برای ساخت گروه حداقل یک عضو دیگر لازم است.' using errcode = '22023';
+  end if;
+
+  insert into public.conversations(type,title,created_by)
+  values(p_type,btrim(p_title),v_user_id)
+  returning * into v_conversation;
+
+  insert into public.conversation_members(conversation_id,user_id)
+  select v_conversation.id,member_id
+  from unnest(array_append(v_members,v_user_id)) as member_id
+  on conflict(conversation_id,user_id) do nothing;
+
+  return query select v_conversation.id,v_conversation.type,v_conversation.title,v_conversation.created_at,v_conversation.created_by;
+end;
+$$;
+revoke all on function public.vyro_create_conversation(text,text,uuid[]) from public, anon;
+grant execute on function public.vyro_create_conversation(text,text,uuid[]) to authenticated;
