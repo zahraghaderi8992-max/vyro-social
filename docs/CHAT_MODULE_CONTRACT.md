@@ -5,10 +5,24 @@ The module is framework-independent and receives an already-authenticated Supaba
 Exports:
 - `createChatRepository(client)`
 - `listConversations(userId, currentUsername)`
-- `sendMessage({ conversationId, senderId, content, fileUrl, messageType })`
+- `sendMessage({ conversationId, senderId, content, fileUrl, messageType, clientMessageId })`
 - `saveSelfMessage({ userId, content })`
 - `listSavedItems(userId, limit)`
 
-The caller owns UI state and notifications. The repository throws errors with the original database error message appended. File paths are converted to short-lived signed URLs only for display; stored database values remain storage paths.
+## Message persistence and retries
+
+- `sendMessage` requires a conversation ID and sender ID. The database RLS policy verifies that the authenticated user is the sender and a member of the conversation.
+- The optional `clientMessageId` is a stable UUID stored in `messages.client_message_id`. The unique index on `(sender_id, client_message_id)` prevents duplicate messages when a request is retried after an uncertain network response.
+- When an insert returns a duplicate-key error and a client ID was supplied, the repository looks up and returns the already-created message. Other database errors are propagated unchanged.
+- The app-shell offline outbox currently queues **text messages only** in device-local storage. File attachments, voice messages, and video notes are not yet queued for offline upload.
+
+## Permissions
+
+- Current database RLS allows a message sender to edit or delete their own messages. It does not grant message moderation to admins. The UI now follows this rule rather than presenting actions that the database will reject.
+- Conversation members can read messages and shared conversation files. Reactions, read receipts, pins, and per-user conversation settings are scoped by membership and/or the authenticated user.
+
+## Data handling
+
+The caller owns UI state and notifications. File paths are converted to short-lived signed URLs only for display; stored database values remain storage paths. The repository propagates the original database error so the caller can decide how to present it.
 
 Tables used: `conversation_members`, `conversations`, `messages`, `saved_message_items`; storage bucket: `chat-files`.
