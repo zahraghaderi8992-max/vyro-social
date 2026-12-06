@@ -1234,6 +1234,7 @@ export default function App(){
    setNotice('ارسال فایل انجام نشد: '+(err.message||'دسترسی مخزن را بررسی کن.'));
    setBusy(false)
   }
+ }
  async function loadCustomStickerPacks(){
   if(!session?.user?.id||!supabaseReady)return;
   const fields='id,name,pack_type,created_at,is_public,share_code,description,owner_id';
