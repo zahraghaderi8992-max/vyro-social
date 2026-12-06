@@ -1023,7 +1023,19 @@ export default function App(){
  function insertChatLineBreak(){const input=chatInputRef.current;if(!input){setChatDraft(v=>v+'\n');return}const start=input.selectionStart??chatDraft.length;const end=input.selectionEnd??start;const next=chatDraft.slice(0,start)+'\n'+chatDraft.slice(end);setChatDraft(next);if(chatId){try{localStorage.setItem('vyro-chat-draft-'+chatId,next)}catch{}}requestAnimationFrame(()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,140)+'px';input.focus();input.setSelectionRange(start+1,start+1)})}
  async function sendChat(e){
   e?.preventDefault();const value=chatDraft.trim();if(!value||!chatId||busy)return;
-  if(editingMessage){const target=editingMessage;setBusy(true);const {error}=await supabase.from('messages').update({content:value}).eq('id',target.id);setBusy(false);if(error){setNotice('ویرایش پیام انجام نشد: '+error.message);return}setConversations(v=>v.map(c=>c.id===chatId?{...c,messages:c.messages.map(m=>m.id===target.id?{...m,text:value}:m)}:c));setEditingMessage(null);setChatDraft('');setNotice('پیام ویرایش شد.');return}
+  if(editingMessage){
+    const target=editingMessage;
+    if(!session?.user?.id||target.sender_id!==session.user.id||!supabaseReady){setNotice('ویرایش فقط برای فرستنده و در حالت آنلاین مجاز است.');return}
+    setBusy(true);
+    try{
+     const {error}=await supabase.from('messages').update({content:value}).eq('id',target.id);
+     if(error)throw error;
+     setConversations(v=>v.map(c=>c.id===chatId?{...c,messages:c.messages.map(m=>m.id===target.id?{...m,text:value}:m)}:c));
+     setEditingMessage(null);setChatDraft('');setNotice('پیام ویرایش شد.');
+    }catch(error){setNotice('ویرایش پیام انجام نشد: '+(error?.message||'اتصال یا مجوز پیام را بررسی کن.'))}
+    finally{setBusy(false)}
+    return;
+   }
   const outgoing=replyTarget?`↪ پاسخ به «${String(replyTarget.text||'پیام').slice(0,100)}»\n${value}`:value;
   const ok=await insertChatMessage({content:outgoing,messageType:'text',displayText:value});if(ok){setChatDraft('');setReplyTarget(null);try{localStorage.removeItem('vyro-chat-draft-'+chatId)}catch{}}
  }
