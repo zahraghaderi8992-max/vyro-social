@@ -7,8 +7,8 @@ grant usage on schema private to authenticated;
 create or replace function private.vyro_is_conversation_creator(p_conversation_id uuid)
 returns boolean
 language sql
-volatile
-security definer
+stable
+security invoker
 set search_path = pg_catalog, public, auth
 as $$
   select auth.uid() is not null and exists (
