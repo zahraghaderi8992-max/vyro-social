@@ -1,3 +1,21 @@
+
+-- RLS policies call these private helpers, so authenticated clients need schema
+-- usage (the schema remains outside the normal exposed PostgREST schemas).
+grant usage on schema private to authenticated;
+
+-- The creator check must see the conversation inserted earlier in the same RPC.
+create or replace function private.vyro_is_conversation_creator(p_conversation_id uuid)
+returns boolean
+language sql
+volatile
+security definer
+set search_path = pg_catalog, public, auth
+as $$
+  select auth.uid() is not null and exists (
+    select 1 from public.conversations c
+    where c.id = p_conversation_id and c.created_by = auth.uid()
+  );
+$$;
 -- Idempotent client message IDs allow safe retries after uncertain network failures.
 alter table public.conversation_user_settings
   add column if not exists pinned boolean not null default false;
@@ -101,8 +119,7 @@ begin
 
   insert into public.conversation_members(conversation_id,user_id)
   select v_conversation.id,member_id
-  from unnest(array_append(v_members,v_user_id)) as member_id
-  on conflict(conversation_id,user_id) do nothing;
+  from unnest(array_append(v_members,v_user_id)) as member_id;
 
   return query select v_conversation.id,v_conversation.type,v_conversation.title,v_conversation.created_at,v_conversation.created_by;
 end;
