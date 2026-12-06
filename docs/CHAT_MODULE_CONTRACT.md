@@ -10,6 +10,14 @@ Exports:
 - `saveSelfMessage({ userId, content })`
 - `listSavedItems(userId, limit)`
 
+## Voice and video calls
+
+- `ChatCalls.jsx` provides one-to-one audio/video calling through browser WebRTC.
+- Supabase Realtime private topics use per-recipient topics; RLS on `realtime.messages` verifies that sender and recipient belong to the same conversation and that the signal is addressed to the recipient.
+- TURN shared secrets stay in Supabase Edge Function secrets. The `vyro-turn-credentials` Edge Function issues short-lived Coturn REST API credentials. If TURN is not configured, the client falls back to public STUN and some network combinations may fail.
+- Calls require a foreground authenticated web session and HTTPS. Background push ringing, group calls, and persistent call history are not implemented.
+- See `docs/CHAT_CALLS_SETUP_FA.md` for TURN setup and two-account acceptance tests.
+
 ## Message persistence and retries
 
 - `sendMessage` requires a conversation ID and sender ID. The database RLS policy verifies that the authenticated user is the sender and a member of the conversation.
