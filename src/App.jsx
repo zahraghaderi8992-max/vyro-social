@@ -110,7 +110,7 @@ export default function App(){
   if(!userId)return;
   try{
    const savedChatId=localStorage.getItem('vyro-active-chat-'+userId);
-   if(savedChatId)setChatIdState(savedChatId);
+   setChatIdState(savedChatId||null);
   }catch{}
  },[session?.user?.id]);
  const [chatDraft,setChatDraft]=useState('');
