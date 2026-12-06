@@ -36,9 +36,8 @@ export function createChatRepository(client) {
     const memberSet = new Set(memberIds);
     const missingOwned = owned.filter(row => !memberSet.has(row.id));
     if (missingOwned.length) {
-      const { error } = await client.from('conversation_members').upsert(
-        missingOwned.map(row => ({ conversation_id: row.id, user_id: userId })),
-        { onConflict: 'conversation_id,user_id', ignoreDuplicates: true }
+      const { error } = await client.from('conversation_members').insert(
+        missingOwned.map(row => ({ conversation_id: row.id, user_id: userId }))
       );
       if (error) console.warn('Could not restore creator membership:', error.message);
     }
