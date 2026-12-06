@@ -318,7 +318,18 @@ export default function App(){
    const senderIds=[...new Set(rows.map(m=>m.sender_id).filter(Boolean))];
    const {data:senderProfiles}=senderIds.length?await supabase.from('profiles').select('id,username,display_name,avatar_url,role,is_verified').in('id',senderIds):{data:[]};
    const senderMap=new Map((senderProfiles||[]).map(p=>[p.id,p]));
-   const messages=await Promise.all(rows.map(async m=>{let fileUrl=m.file_url||'';if(fileUrl&&!fileUrl.startsWith('http')){const {data:signed}=await supabase.storage.from('chat-files').createSignedUrl(fileUrl,3600);fileUrl=signed?.signedUrl||''}const sender=senderMap.get(m.sender_id)||{};return {id:m.id,sender_id:m.sender_id,sender_username:sender.username||sender.display_name||'',sender_avatar:sender.avatar_url||'',created_at:m.created_at,from:m.sender_id===session.user.id?'me':'them',text:m.content||'',file_url:fileUrl,file_path:m.file_url||'',message_type:m.message_type||'text',time:new Date(m.created_at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})}}));
+   const filePaths=[...new Set(rows.map(m=>m.file_url||'').filter(path=>path&&!/^https?:\\/\\//i.test(path)))];
+   let signedFiles=new Map();
+   if(filePaths.length){
+    const {data:signedRows}=await supabase.storage.from('chat-files').createSignedUrls(filePaths,3600);
+    signedFiles=new Map((signedRows||[]).map(item=>[item.path,item.signedUrl]).filter(item=>item[1]));
+   }
+   const messages=rows.map(m=>{
+    const rawUrl=m.file_url||'';
+    const fileUrl=rawUrl&&!/^https?:\\/\\//i.test(rawUrl)?(signedFiles.get(rawUrl)||''):rawUrl;
+    const sender=senderMap.get(m.sender_id)||{};
+    return {id:m.id,sender_id:m.sender_id,sender_username:sender.username||sender.display_name||'',sender_avatar:sender.avatar_url||'',created_at:m.created_at,from:m.sender_id===session.user.id?'me':'them',text:m.content||'',file_url:fileUrl,file_path:rawUrl,message_type:m.message_type||'text',time:new Date(m.created_at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})};
+   });
    if(!active)return;
    const ids=rows.map(m=>m.id);
    const unread=rows.filter(m=>m.sender_id!==session.user.id).map(m=>({message_id:m.id,user_id:session.user.id}));
@@ -332,7 +343,15 @@ export default function App(){
    if(!reactionResult.error){setLocalMessageReactions(v=>{const next={...v};ids.forEach(id=>delete next[id]);(reactionResult.data||[]).forEach(r=>{next[r.message_id]={...(next[r.message_id]||{}),[r.user_id]:r.emoji}});return next})}
    if(!pinResult.error)setPinnedMessageIds(v=>({...v,[chatId]:(pinResult.data||[]).map(p=>p.message_id)}));
    if(!readResult.error){const sentIds=new Set(rows.filter(m=>m.sender_id===session.user.id).map(m=>m.id));setReadMessageIds((readResult.data||[]).filter(r=>r.user_id!==session.user.id&&sentIds.has(r.message_id)).map(r=>r.message_id))}
-   const last=messages[messages.length-1];setConversations(v=>v.map(x=>x.id===chatId?{...x,messages,last:last?.text||x.last,time:last?.time||x.time}:x));
+   const queued=readChatOutbox(session.user.id).filter(item=>item.conversationId===chatId).map(item=>({
+    id:'pending-'+item.clientMessageId,client_message_id:item.clientMessageId,sender_id:item.senderId,from:'me',
+    text:item.content,file_url:'',file_path:'',message_type:item.messageType||'text',
+    time:new Date(item.createdAt).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'}),delivery_status:'pending'
+   }));
+   const last=messages[messages.length-1];
+   const pendingLast=queued[queued.length-1];
+   const mergedMessages=[...messages,...queued];
+   setConversations(v=>v.map(x=>x.id===chatId?{...x,messages:mergedMessages,last:pendingLast?.text||last?.text||x.last,time:pendingLast?.time||last?.time||x.time,lastMessageAt:pendingLast?pendingLast.id:last?.created_at||x.lastMessageAt}:x));
   };
   refresh();const channel=supabase.channel('vyro-chat-'+chatId).on('postgres_changes',{event:'*',schema:'public',table:'messages',filter:'conversation_id=eq.'+chatId},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'message_reactions'},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'conversation_pins',filter:'conversation_id=eq.'+chatId},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},()=>refresh()).subscribe();const timer=window.setInterval(refresh,60000);return()=>{active=false;window.clearInterval(timer);supabase.removeChannel(channel)}},[session?.user?.id,chatId,tab]);
  useEffect(()=>{
@@ -1162,7 +1181,21 @@ export default function App(){
   const {data,error}=await supabase.from('messages').select('id,sender_id,content,file_url,message_type,created_at').eq('conversation_id',chatId).lt('created_at',before).order('created_at',{ascending:false}).limit(100);
   if(error){setNotice('بارگذاری پیام‌های قدیمی‌تر انجام نشد.');setHistoryLoading(false);return}
   const rows=[...(data||[])].reverse();
-  const mapped=await Promise.all(rows.map(async m=>{let fileUrl=m.file_url||'';if(fileUrl&&!fileUrl.startsWith('http')){const {data:signed}=await supabase.storage.from('chat-files').createSignedUrl(fileUrl,3600);fileUrl=signed?.signedUrl||''}return {id:m.id,sender_id:m.sender_id,created_at:m.created_at,from:m.sender_id===session.user.id?'me':'them',text:m.content||'',file_url:fileUrl,message_type:m.message_type||'text',time:new Date(m.created_at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})}}));
+  const paths=[...new Set(rows.map(m=>m.file_url||'').filter(path=>path&&!/^https?:\\/\\//i.test(path)))];
+  let signedFiles=new Map();
+  if(paths.length){
+   const {data:signedRows}=await supabase.storage.from('chat-files').createSignedUrls(paths,3600);
+   signedFiles=new Map((signedRows||[]).map(item=>[item.path,item.signedUrl]).filter(item=>item[1]));
+  }
+  const mapped=rows.map(m=>{
+   const rawUrl=m.file_url||'';
+   const fileUrl=rawUrl&&!/^https?:\\/\\//i.test(rawUrl)?(signedFiles.get(rawUrl)||''):rawUrl;
+   return {id:m.id,sender_id:m.sender_id,created_at:m.created_at,from:m.sender_id===session.user.id?'me':'them',text:m.content||'',file_url:fileUrl,file_path:rawUrl,message_type:m.message_type||'text',time:new Date(m.created_at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})};
+  });
+  if(document.visibilityState==='visible'&&tab==='messages'){
+   const unread=rows.filter(m=>m.sender_id!==session.user.id).map(m=>({message_id:m.id,user_id:session.user.id}));
+   if(unread.length)await supabase.from('message_reads').upsert(unread,{onConflict:'message_id,user_id',ignoreDuplicates:true});
+  }
   setOlderChatMessages(v=>({...v,[chatId]:[...mapped,...(v[chatId]||[])]}));
   setChatHistoryHasMore(v=>({...v,[chatId]:rows.length===100}));
   setHistoryLoading(false);
