@@ -75,7 +75,7 @@ export function createChatRepository(client) {
     const unreadCounts = new Map(unreadRows.map(row => [row.conversation_id, Number(row.unread_count) || 0]));
     const signedByPath = await signFileUrls(rows);
 
-    return (conversations || []).map(conversation => {
+    const mapped = (conversations || []).map(conversation => {
       const thread = rows.filter(message => message.conversation_id === conversation.id).reverse().map(message => {
         const rawUrl = message.file_url || '';
         const type = message.message_type || 'text';
@@ -104,6 +104,8 @@ export function createChatRepository(client) {
       const lastPreview = last?.text || (last?.message_type === 'image' ? '📷 تصویر' : last?.message_type === 'video' ? '🎬 ویدئو' : last?.message_type === 'audio' || last?.message_type === 'voice' ? '🎙 پیام صوتی' : last?.message_type === 'file' ? '📎 فایل' : 'گفت‌وگوی تازه');
       return {
         id: conversation.id,
+        createdAt: conversation.created_at,
+        lastMessageAt: last?.created_at || conversation.created_at,
         type: conversation.type === 'private' ? 'direct' : conversation.type,
         createdBy: conversation.created_by,
         name: displayName,
@@ -118,6 +120,8 @@ export function createChatRepository(client) {
         messages: thread
       };
     });
+    // Telegram-style inbox ordering: the most recently active conversation stays first.
+    return mapped.sort((a,b)=>(new Date(b.lastMessageAt||b.createdAt||0).getTime()||0)-(new Date(a.lastMessageAt||a.createdAt||0).getTime()||0));
   }
 
   async function sendMessage({ conversationId, senderId, content = '', fileUrl = null, messageType = 'text' }) {
