@@ -629,7 +629,7 @@ export default function App(){
   const channel=supabase.channel('vyro-chat-live-'+userId)
    .on('postgres_changes',{event:'*',schema:'public',table:'messages'},scheduleRefresh)
    .on('postgres_changes',{event:'*',schema:'public',table:'conversations'},scheduleRefresh)
-   .on('postgres_changes',{event:'*',schema:'public',table:'conversation_members',filter:'user_id=eq.'+userId},scheduleRefresh)
+   .on('postgres_changes',{event:'*',schema:'public',table:'conversation_members'},scheduleRefresh)
    .on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},scheduleRefresh)
    .subscribe(status=>{
     if(!active)return;
