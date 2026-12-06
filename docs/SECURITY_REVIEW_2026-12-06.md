@@ -35,7 +35,7 @@ Security Advisor reports repeated per-row auth-function evaluation in sticker-pa
 - Offline outbox currently persists text messages only; attachments, voice messages, and video notes are not queued.
 - Message search currently filters messages already loaded in the client; it is not a full server-side history search.
 - No live audio/video calling or end-to-end encryption implementation was verified.
-- Automated tests are now present for repository message insert, idempotent retry, error propagation, and input validation. They do not replace two-account integration tests or load tests.
+- Automated tests are now present for message insert, idempotent retry, error propagation, input validation, Saved Messages note creation, and per-user saved-item listing. They do not replace two-account integration tests or load tests.
 
 ## Changes made during this review
 
