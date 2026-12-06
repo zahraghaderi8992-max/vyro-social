@@ -43,6 +43,7 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
   const incomingChannelRef = useRef(null);
   const outboundChannelsRef = useRef(new Map());
   const pendingIceRef = useRef([]);
+  const localIceQueueRef = useRef([]);
   const timeoutRef = useRef(null);
   const signalHandlerRef = useRef(null);
 
@@ -63,6 +64,7 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
     localStreamRef.current = null;
     remoteStreamRef.current = null;
     pendingIceRef.current = [];
+    localIceQueueRef.current = [];
     callRef.current = null;
     setCall(null);
     if (showError) setError(showError);
@@ -122,18 +124,32 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
     }
   }, []);
 
+  const flushLocalIce = useCallback(async () => {
+    const queued = localIceQueueRef.current.splice(0);
+    for (const item of queued) {
+      try { await sendSignal(item.peerId, item.payload); }
+      catch (err) { console.warn('Vyro call ICE send failed:', err); }
+    }
+  }, [sendSignal]);
+
   const createPeer = useCallback(callInfo => {
     const peer = new RTCPeerConnection({ iceServers: getVyroIceServers() });
     peerRef.current = peer;
     remoteStreamRef.current = new MediaStream();
     peer.onicecandidate = event => {
       if (!event.candidate) return;
-      sendSignal(callInfo.peerId, {
+      const payload = {
         signalType: 'candidate',
         conversationId: callInfo.conversationId,
         callId: callInfo.callId,
         candidate: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate
-      }).catch(err => console.warn('Vyro call ICE send failed:', err));
+      };
+      const current = callRef.current;
+      if (current?.callId !== callInfo.callId || (!current.offerSent && !current.answerSent)) {
+        localIceQueueRef.current.push({ peerId: callInfo.peerId, payload });
+      } else {
+        sendSignal(callInfo.peerId, payload).catch(err => console.warn('Vyro call ICE send failed:', err));
+      }
     };
     peer.ontrack = event => {
       const stream = remoteStreamRef.current || new MediaStream();
@@ -189,6 +205,8 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
       await sendSignal(peerId, { signalType: 'offer', conversationId, callId, kind, sdp: peer.localDescription });
+      updateCall({ offerSent: true });
+      await flushLocalIce();
       timeoutRef.current = setTimeout(() => {
         if (callRef.current?.callId === callId && callRef.current.status !== 'active') {
           sendSignal(peerId, { signalType: 'cancel', conversationId, callId }).catch(() => {});
@@ -198,7 +216,7 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
     } catch (err) {
       clearCall(mediaError(err));
     }
-  }, [clearCall, createPeer, enabled, sendSignal, supabase, userId]);
+  }, [clearCall, createPeer, enabled, flushLocalIce, sendSignal, supabase, updateCall, userId]);
 
   const acceptCall = useCallback(async () => {
     const current = callRef.current;
@@ -218,11 +236,13 @@ export function useChatCalls({ supabase, userId, enabled = true }) {
         signalType: 'answer', conversationId: current.conversationId,
         callId: current.callId, sdp: peer.localDescription
       });
+      updateCall({ answerSent: true });
+      await flushLocalIce();
     } catch (err) {
       sendSignal(current.peerId, { signalType: 'reject', conversationId: current.conversationId, callId: current.callId }).catch(() => {});
       clearCall(mediaError(err));
     }
-  }, [clearCall, createPeer, flushPendingIce, sendSignal, updateCall]);
+  }, [clearCall, createPeer, flushLocalIce, flushPendingIce, sendSignal, updateCall]);
 
   const declineCall = useCallback(async () => {
     const current = callRef.current;
