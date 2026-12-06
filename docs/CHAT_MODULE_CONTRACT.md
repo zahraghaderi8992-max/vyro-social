@@ -6,12 +6,14 @@ Exports:
 - `createChatRepository(client)`
 - `listConversations(userId, currentUsername)`
 - `sendMessage({ conversationId, senderId, content, fileUrl, messageType, clientMessageId })`
+- `searchMessages({ conversationId, query, limit })`
 - `saveSelfMessage({ userId, content })`
 - `listSavedItems(userId, limit)`
 
 ## Message persistence and retries
 
 - `sendMessage` requires a conversation ID and sender ID. The database RLS policy verifies that the authenticated user is the sender and a member of the conversation.
+- `searchMessages` searches message content within one conversation, uses the authenticated member's RLS scope, and caps each request at 100 results.
 - The optional `clientMessageId` is a stable UUID stored in `messages.client_message_id`. The unique index on `(sender_id, client_message_id)` prevents duplicate messages when a request is retried after an uncertain network response.
 - When an insert returns a duplicate-key error and a client ID was supplied, the repository looks up and returns the already-created message. Other database errors are propagated unchanged.
 - The app-shell offline outbox currently queues **text messages only** in device-local storage. File attachments, voice messages, and video notes are not yet queued for offline upload.
