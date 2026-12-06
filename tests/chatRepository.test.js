@@ -38,11 +38,11 @@ function makeClient({ insertResult, lookupResult } = {}) {
 }
 
 const message = {
-  conversationId: 'conversation-1',
-  senderId: 'user-1',
+  conversationId: '11111111-1111-4111-8111-111111111111',
+  senderId: '22222222-2222-4222-8222-222222222222',
   content: 'hello',
   messageType: 'text',
-  clientMessageId: 'client-message-1'
+  clientMessageId: '33333333-3333-4333-8333-333333333333'
 };
 
 test('sendMessage inserts a message with its stable client id', async () => {
