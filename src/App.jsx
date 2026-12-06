@@ -593,6 +593,61 @@ export default function App(){
   const channel=supabase.channel('vyro-members-'+chatId).on('postgres_changes',{event:'*',schema:'public',table:'conversation_members',filter:'conversation_id=eq.'+chatId},loadMembers).subscribe();
   return()=>{active=false;supabase.removeChannel(channel)};
  },[session?.user?.id,chatId,supabaseReady]);
+ // Keep chat synchronization alive independently from the selected app tab.
+ // Incoming messages and conversation changes continue to refresh the inbox while
+ // the user browses Explore, AI, Muzio, or Profile.
+ useEffect(()=>{
+  const userId=session?.user?.id;
+  if(!userId||!supabaseReady)return;
+  let active=true;
+  let refreshTimer=null;
+  let syncTimer=null;
+  let inFlight=false;
+  const loadChats=async()=>{
+   if(!active||inFlight)return;
+   inFlight=true;
+   try{
+    const currentName=(session.user?.user_metadata?.username||session.user?.email?.split('@')[0]||'').toLowerCase();
+    const mapped=await chatRepository.listConversations(userId,currentName);
+    if(!active)return;
+    setConversations(current=>[...mapped,...current.filter(row=>String(row.id).startsWith('local-'))]);
+   }catch(error){
+    if(active)console.warn('Background chat synchronization failed:',error?.message||error);
+   }finally{inFlight=false}
+  };
+  const scheduleRefresh=()=>{
+   if(refreshTimer)window.clearTimeout(refreshTimer);
+   refreshTimer=window.setTimeout(loadChats,350);
+  };
+  const channel=supabase.channel('vyro-chat-live-'+userId)
+   .on('postgres_changes',{event:'*',schema:'public',table:'messages'},scheduleRefresh)
+   .on('postgres_changes',{event:'*',schema:'public',table:'conversations'},scheduleRefresh)
+   .on('postgres_changes',{event:'*',schema:'public',table:'conversation_members',filter:'user_id=eq.'+userId},scheduleRefresh)
+   .on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},scheduleRefresh)
+   .subscribe(status=>{
+    if(!active)return;
+    if(status==='SUBSCRIBED')loadChats();
+    else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED')console.warn('Vyro chat realtime status:',status);
+   });
+  const refreshOnReturn=()=>{
+   if(typeof document==='undefined'||document.visibilityState==='visible')loadChats();
+  };
+  window.addEventListener('focus',refreshOnReturn);
+  window.addEventListener('online',refreshOnReturn);
+  document.addEventListener('visibilitychange',refreshOnReturn);
+  loadChats();
+  // Catch up after browser sleep or temporary realtime interruptions.
+  syncTimer=window.setInterval(()=>{if(document.visibilityState==='visible')loadChats()},45000);
+  return()=>{
+   active=false;
+   if(refreshTimer)window.clearTimeout(refreshTimer);
+   if(syncTimer)window.clearInterval(syncTimer);
+   window.removeEventListener('focus',refreshOnReturn);
+   window.removeEventListener('online',refreshOnReturn);
+   document.removeEventListener('visibilitychange',refreshOnReturn);
+   supabase.removeChannel(channel);
+  };
+ },[session?.user?.id,supabaseReady]);
  useEffect(()=>{
   if(!supabaseReady)return;
   let active=true;
@@ -623,19 +678,7 @@ export default function App(){
    if(active&&r)setPostReactions(r);
    if(active&&c)setPostComments(c);
   };
-  const loadChats=async()=>{
-   if(!session?.user?.id)return;
-   try{
-    const currentName=(session.user?.user_metadata?.username||session.user?.email?.split('@')[0]||'').toLowerCase();
-    const mapped=await chatRepository.listConversations(session.user.id,currentName);
-    if(!active)return;
-    setConversations(current=>[...mapped,...current.filter(x=>String(x.id).startsWith('local-'))]);
-   }catch(error){
-    if(active)setNotice(error.message||'بارگذاری فهرست گفتگوها انجام نشد.');
-   }
-  };
   if(tab==='explore')loadExplore();
-  if(tab==='messages')loadChats();
   let live=supabase.channel('vyro-social-live-'+tab);
   if(tab==='explore'){
    live=live.on('postgres_changes',{event:'*',schema:'public',table:'posts'},loadExplore)
@@ -643,14 +686,9 @@ export default function App(){
     .on('postgres_changes',{event:'*',schema:'public',table:'story_views'},loadExplore)
     .on('postgres_changes',{event:'*',schema:'public',table:'post_reactions'},async()=>{const {data}=await supabase.from('post_reactions').select('id,post_id,user_id,reaction_type');if(active&&data)setPostReactions(data)})
     .on('postgres_changes',{event:'*',schema:'public',table:'post_comments'},async()=>{const {data}=await supabase.from('post_comments').select('id,post_id,user_id,content,created_at,profiles(username,role,is_verified)').order('created_at',{ascending:true}).limit(120);if(active&&data)setPostComments(data)});
-  }else if(tab==='messages'){
-   const refreshChats=()=>{if(chatRefreshTimer)window.clearTimeout(chatRefreshTimer);chatRefreshTimer=window.setTimeout(loadChats,450)};
-   live=live.on('postgres_changes',{event:'*',schema:'public',table:'messages'},refreshChats)
-    .on('postgres_changes',{event:'*',schema:'public',table:'conversation_members'},refreshChats)
-    .on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},refreshChats);
   }
   live.subscribe();
-  return()=>{active=false;if(chatRefreshTimer)window.clearTimeout(chatRefreshTimer);supabase.removeChannel(live)};
+  return()=>{active=false;supabase.removeChannel(live)};
  },[session?.user?.id,tab]);
  async function authenticate(e){
   e.preventDefault();setBusy(true);setNotice('');
