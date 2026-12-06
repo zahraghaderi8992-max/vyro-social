@@ -94,7 +94,25 @@ export default function App(){
  const [notice,setNotice]=useState('');
  const [busy,setBusy]=useState(false);
  const [conversations,setConversations]=useState(seedConversations);
- const [chatId,setChatId]=useState(null);
+ const [chatId,setChatIdState]=useState(null);
+ const setChatId=(nextId)=>{
+  setChatIdState(nextId);
+  const userId=session?.user?.id;
+  if(!userId)return;
+  try{
+   const key='vyro-active-chat-'+userId;
+   if(nextId)localStorage.setItem(key,String(nextId));
+   else localStorage.removeItem(key);
+  }catch{}
+ };
+ useEffect(()=>{
+  const userId=session?.user?.id;
+  if(!userId)return;
+  try{
+   const savedChatId=localStorage.getItem('vyro-active-chat-'+userId);
+   if(savedChatId)setChatIdState(savedChatId);
+  }catch{}
+ },[session?.user?.id]);
  const [chatDraft,setChatDraft]=useState('');
  const [chatMessageSearch,setChatMessageSearch]=useState('');
  const [chatSearchOpen,setChatSearchOpen]=useState(false);
