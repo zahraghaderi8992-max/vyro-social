@@ -326,7 +326,7 @@ export default function App(){
    }
    const messages=rows.map(m=>{
     const rawUrl=m.file_url||'';
-    const fileUrl=rawUrl&&!/^https?:\\/\\//i.test(rawUrl)?(signedFiles.get(rawUrl)||''):rawUrl;
+    const fileUrl=rawUrl&&!rawUrl.startsWith('http://')&&!rawUrl.startsWith('https://')?(signedFiles.get(rawUrl)||''):rawUrl;
     const sender=senderMap.get(m.sender_id)||{};
     return {id:m.id,sender_id:m.sender_id,sender_username:sender.username||sender.display_name||'',sender_avatar:sender.avatar_url||'',created_at:m.created_at,from:m.sender_id===session.user.id?'me':'them',text:m.content||'',file_url:fileUrl,file_path:rawUrl,message_type:m.message_type||'text',time:new Date(m.created_at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})};
    });
@@ -1198,7 +1198,7 @@ export default function App(){
   }
   const mapped=rows.map(m=>{
    const rawUrl=m.file_url||'';
-   const fileUrl=rawUrl&&!/^https?:\\/\\//i.test(rawUrl)?(signedFiles.get(rawUrl)||''):rawUrl;
+   const fileUrl=rawUrl&&!rawUrl.startsWith('http://')&&!rawUrl.startsWith('https://')?(signedFiles.get(rawUrl)||''):rawUrl;
    return {id:m.id,sender_id:m.sender_id,created_at:m.created_at,from:m.sender_id===session.user.id?'me':'them',text:m.content||'',file_url:fileUrl,file_path:rawUrl,message_type:m.message_type||'text',time:new Date(m.created_at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})};
   });
   if(document.visibilityState==='visible'&&tab==='messages'){
