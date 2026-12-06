@@ -1205,17 +1205,26 @@ export default function App(){
   if(!file||!chatId)return;
   if(!session||!supabaseReady||String(chatId).startsWith('local-')){setNotice('برای ارسال فایل، ابتدا وارد حساب آنلاین شو و گفت‌وگوی آنلاین باز کن.');return}
   setBusy(true);
+  let uploadedPath=null;
   try{
    const safeName=(file.name||('vyro-'+Date.now())).replace(/[^a-zA-Z0-9._-]/g,'_');
    const path=`${session.user.id}/${chatId}/${Date.now()}-${safeName}`;
    const {error:uploadError}=await supabase.storage.from('chat-files').upload(path,file,{upsert:false,contentType:file.type||undefined});
    if(uploadError)throw uploadError;
+   uploadedPath=path;
    const {data:signed,error:signedError}=await supabase.storage.from('chat-files').createSignedUrl(path,3600);
    if(signedError)throw signedError;
    const ok=await insertChatMessage({content:file.name||messageType,fileUrl:path,displayUrl:signed.signedUrl,messageType,displayText:file.name||messageType});
-   if(!ok)setNotice('فایل بارگذاری شد اما پیام ثبت نشد. دوباره تلاش کن.');
-  }catch(err){setNotice('ارسال فایل انجام نشد: '+(err.message||'دسترسی مخزن را بررسی کن.'));setBusy(false)}
- }
+   if(!ok){
+    await supabase.storage.from('chat-files').remove([path]);
+    uploadedPath=null;
+    setNotice('فایل بارگذاری شد اما پیام ثبت نشد؛ فایل موقت پاک شد. دوباره تلاش کن.');
+   }else uploadedPath=null;
+  }catch(err){
+   if(uploadedPath)await supabase.storage.from('chat-files').remove([uploadedPath]);
+   setNotice('ارسال فایل انجام نشد: '+(err.message||'دسترسی مخزن را بررسی کن.'));
+   setBusy(false)
+  }
  async function loadCustomStickerPacks(){
   if(!session?.user?.id||!supabaseReady)return;
   const fields='id,name,pack_type,created_at,is_public,share_code,description,owner_id';
