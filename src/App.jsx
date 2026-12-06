@@ -658,7 +658,6 @@ export default function App(){
  useEffect(()=>{
   if(!supabaseReady)return;
   let active=true;
-  let chatRefreshTimer=null;
   const loadExplore=async()=>{
    const [postResult,storyResult]=await Promise.all([
     supabase.from('posts').select('id,content,media_url,media_type,created_at,user_id,profiles(username,display_name,avatar_url,banner_url,bio,role,is_verified)').order('created_at',{ascending:false}).limit(24),
@@ -876,7 +875,7 @@ export default function App(){
  function clearMessageSelection(){setSelectedMessageIds([]);setMessageMenuId(null);}
  async function saveSelectedMessages(){const all=[...(olderChatMessages[chatId]||[]),...(conversations.find(c=>c.id===chatId)?.messages||[])];const selected=all.filter(m=>selectedMessageIds.includes(String(m.id)));for(const message of selected)await handleMessageAction(message,'save');clearMessageSelection();setNotice(`${selected.length.toLocaleString('fa-IR')} پیام ذخیره شد.`);}
  function toggleConversationSelection(conversationId){setSelectedConversationIds(prev=>prev.includes(conversationId)?prev.filter(id=>id!==conversationId):[...prev,conversationId]);setChatRowMenuId(null);}
- async function archiveSelectedConversations(){const ids=[...selectedConversationIds];for(const id of ids)await toggleConversationArchive(id);setSelectedConversationIds([]);setNotice(`${ids.length.toLocaleString('fa-IR')} گفتگو بایگانی شد.`);}
+ async function archiveSelectedConversations(){const ids=[...selectedConversationIds];for(const id of ids)await toggleConversationArchive(id);setSelectedConversationIds([]);setChatEditMode(false);setNotice(`${ids.length.toLocaleString('fa-IR')} گفتگو بایگانی شد.`);}
  function clearConversationSelection(){setSelectedConversationIds([]);setChatEditMode(false);}
  async function toggleConversationArchive(conversationId){
   const isArchived=archivedChatIds.includes(conversationId);
