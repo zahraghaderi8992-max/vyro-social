@@ -351,7 +351,7 @@ export default function App(){
    const last=messages[messages.length-1];
    const pendingLast=queued[queued.length-1];
    const mergedMessages=[...messages,...queued];
-   setConversations(v=>v.map(x=>x.id===chatId?{...x,messages:mergedMessages,last:pendingLast?.text||last?.text||x.last,time:pendingLast?.time||last?.time||x.time,lastMessageAt:pendingLast?pendingLast.id:last?.created_at||x.lastMessageAt}:x));
+   setConversations(v=>v.map(x=>x.id===chatId?{...x,messages:mergedMessages,last:pendingLast?.text||last?.text||x.last,time:pendingLast?.time||last?.time||x.time,lastMessageAt:pendingLast?.created_at||last?.created_at||x.lastMessageAt}:x));
   };
   refresh();const channel=supabase.channel('vyro-chat-'+chatId).on('postgres_changes',{event:'*',schema:'public',table:'messages',filter:'conversation_id=eq.'+chatId},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'message_reactions'},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'conversation_pins',filter:'conversation_id=eq.'+chatId},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'message_reads'},()=>refresh()).subscribe();const timer=window.setInterval(refresh,60000);return()=>{active=false;window.clearInterval(timer);supabase.removeChannel(channel)}},[session?.user?.id,chatId,tab]);
  useEffect(()=>{
@@ -711,7 +711,7 @@ export default function App(){
       const baseMessages=chatIdRef.current===row.id&&existing?.messages?.length?existing.messages:(row.messages||[]);
       const pending=queued.filter(item=>item.conversationId===row.id).map(item=>({
        id:'pending-'+item.clientMessageId,client_message_id:item.clientMessageId,sender_id:item.senderId,from:'me',
-       text:item.content,file_url:'',file_path:'',message_type:item.messageType||'text',
+       text:item.content,file_url:'',file_path:'',message_type:item.messageType||'text',created_at:item.createdAt,
        time:new Date(item.createdAt).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'}),delivery_status:'pending'
       }));
       const baseWithoutPending=baseMessages.filter(message=>!String(message.id).startsWith('pending-'));
@@ -966,7 +966,7 @@ export default function App(){
     writeChatOutbox(session.user.id,[...queue.filter(row=>row.clientMessageId!==clientMessageId),item]);
    }catch(storageError){setNotice(storageError.message||'پیام در صف محلی ذخیره نشد.');return false}
    const time=new Date(item.createdAt).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'});
-   setConversations(rows=>rows.map(row=>row.id===conversationId?{...row,last:text,time,messages:[...(row.messages||[]),{id:'pending-'+clientMessageId,client_message_id:clientMessageId,sender_id:session.user.id,from:'me',text:content||'',file_url:'',file_path:'',message_type:messageType,time,delivery_status:'pending'}]}:row));
+   setConversations(rows=>rows.map(row=>row.id===conversationId?{...row,last:text,time,messages:[...(row.messages||[]),{id:'pending-'+clientMessageId,client_message_id:clientMessageId,sender_id:session.user.id,from:'me',text:content||'',file_url:'',file_path:'',message_type:messageType,created_at:item.createdAt,time,delivery_status:'pending'}]}:row));
    setNotice('پیام روی دستگاه ذخیره شد و به‌محض برگشت اتصال، خودکار ارسال می‌شود.');
    return true;
   };
