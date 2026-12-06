@@ -318,3 +318,5 @@ html,body,#root{background:var(--vyro-charcoal)!important}
   .profile-action-btn{min-height:60px;font-size:11px!important}
   .settings-menu-item{min-height:66px!important}
 }
+
+.chat-search-status{padding:8px 12px;text-align:center;color:#e1c45a;font-size:11px;opacity:.9}
