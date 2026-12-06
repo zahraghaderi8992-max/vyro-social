@@ -26,7 +26,13 @@ Supabase Security Advisor reports that leaked-password protection is disabled. E
 
 Security Advisor reports public.vyro_consume_ai_quota(text,text) as an exposed SECURITY DEFINER function. The current function checks auth.uid(), validates the service and usage kind, and derives the usage owner from the authenticated user rather than accepting a caller-supplied user ID. This appears intentionally designed to update quota rows despite RLS, but its exposure and grants should be reviewed; do not remove SECURITY DEFINER without replacing the quota write path.
 
-### 4. RLS policy performance warnings
+### 4. Private chat storage has no server-side size or MIME limits
+
+The chat-files bucket is private and its object policies scope uploads/reads to the conversation, but its storage configuration currently has no file-size limit or allowed-MIME list. The file input's accept attribute is only a UI hint and can be bypassed by direct API calls.
+
+**Recommended remediation:** choose product-level maximum sizes and an explicit allowlist for supported image, video, audio, document, and archive types, then enforce them in the bucket configuration and test legitimate file types before rollout.
+
+### 5. RLS policy performance warnings
 
 Security Advisor reports repeated per-row auth-function evaluation in sticker-pack and blocked-user policies. These can be optimized by wrapping stable auth calls such as auth.uid() in scalar subqueries, with policy-by-policy regression checks.
 
