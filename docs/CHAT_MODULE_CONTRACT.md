@@ -21,6 +21,10 @@ Exports:
 - Current database RLS allows a message sender to edit or delete their own messages. It does not grant message moderation to admins. The UI now follows this rule rather than presenting actions that the database will reject.
 - Conversation members can read messages and shared conversation files. Reactions, read receipts, pins, and per-user conversation settings are scoped by membership and/or the authenticated user.
 
+## Tests
+
+Run the isolated repository tests with `npm test`. The web deployment workflow runs this test command before building the site.
+
 ## Data handling
 
 The caller owns UI state and notifications. File paths are converted to short-lived signed URLs only for display; stored database values remain storage paths. The repository propagates the original database error so the caller can decide how to present it.
