@@ -109,3 +109,30 @@ end;
 $$;
 revoke all on function public.vyro_create_conversation(text,text,uuid[]) from public, anon;
 grant execute on function public.vyro_create_conversation(text,text,uuid[]) to authenticated;
+
+-- Return one latest message per conversation in one authenticated, RLS-aware query.
+create or replace function public.vyro_chat_latest_messages()
+returns table(
+  conversation_id uuid,
+  id uuid,
+  sender_id uuid,
+  content text,
+  file_url text,
+  message_type text,
+  created_at timestamptz,
+  client_message_id uuid
+)
+language sql
+stable
+security invoker
+set search_path = public, pg_temp
+as $$
+  select distinct on (m.conversation_id)
+    m.conversation_id,m.id,m.sender_id,m.content,m.file_url,m.message_type,m.created_at,m.client_message_id
+  from public.messages m
+  join public.conversation_members cm on cm.conversation_id=m.conversation_id
+  where cm.user_id=(select auth.uid())
+  order by m.conversation_id,m.created_at desc,m.id desc;
+$$;
+revoke all on function public.vyro_chat_latest_messages() from public, anon;
+grant execute on function public.vyro_chat_latest_messages() to authenticated;
