@@ -285,7 +285,6 @@ export default {
     messages[messages.length - 1].content += "\n\n[محتوای فایل پیوست: " + fileName + "]\n" + fileContent + "\n[پایان فایل]";
    }
 
-   const specialistInput = messages[messages.length - 1]?.content || "";
    const siResult = (service === "assistant" || service === "code")
     ? routeSIRequest({ input: siUserPrompt, document: typeof body.attachment?.content === "string" ? body.attachment.content.slice(0, 12000) : "", service })
     : null;
