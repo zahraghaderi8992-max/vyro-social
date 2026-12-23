@@ -175,6 +175,7 @@ export default {
     .filter(m => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
     .slice(-18).map(m => ({ role: m.role, content: m.content.slice(0, 9000) })) : [];
    if (!messages.length || messages[messages.length - 1].role !== "user") return json({ error: "پیام کاربر ارسال نشده است." }, 400);
+   const siUserPrompt = messages[messages.length - 1].content;
 
    const preferences = body && body.preferences && typeof body.preferences === "object" ? body.preferences : {};
    const customInstructions = typeof preferences.custom_instructions === "string" ? preferences.custom_instructions.slice(0, 2500) : "";
@@ -286,7 +287,7 @@ export default {
 
    const specialistInput = messages[messages.length - 1]?.content || "";
    const siResult = (service === "assistant" || service === "code")
-    ? routeSIRequest({ input: specialistInput, document: typeof body.attachment?.content === "string" ? body.attachment.content.slice(0, 12000) : "", service })
+    ? routeSIRequest({ input: siUserPrompt, document: typeof body.attachment?.content === "string" ? body.attachment.content.slice(0, 12000) : "", service })
     : null;
    if (siResult) return json({
     answer: siResult.answer,
