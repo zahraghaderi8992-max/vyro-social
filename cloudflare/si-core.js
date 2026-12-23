@@ -138,7 +138,7 @@ export function routeSIRequest({ input, document = "", service = "assistant" } =
   const text=normalizeSIText(input).trim();
   if(!text||text.length>MAX_INPUT)return null;
   try {
-    if(text.startsWith("=") && /^[0-9.\s+*/%()^\-]+$/.test(text)) return {engineId:"si.math.arithmetic",version:"1.1",answer:evaluateArithmetic(text),limitations:[]};
+    if(text.startsWith("=") && /^[0-9.\s+*/%()^\-]+$/.test(text.slice(1))) return {engineId:"si.math.arithmetic",version:"1.1",answer:evaluateArithmetic(text),limitations:[]};
     if((text.match(/=/g)||[]).length===1 && /[xX]/.test(text) && /^[0-9xX.\s+*/()^=\-]+$/.test(text)) return {engineId:"si.math.algebra",version:"1.1",answer:solveAlgebra(text),limitations:[]};
     if(text.toLowerCase().startsWith("/doc ") && document.trim()) return {engineId:"si.knowledge.document",version:"1.0",answer:rankDocument(text.slice(5).trim(),document),limitations:["بازیابی واژه‌محور است؛ جست‌وجوی معنایی و راستی‌آزمایی بیرونی انجام نمی‌شود."]};
     if(text.toLowerCase().startsWith("/reason ")) return {engineId:"si.reasoning.framework",version:"1.0",answer:"چارچوب بررسی درخواست\n۱) هدف: "+text.slice(8).trim()+"\n۲) اطلاعات موجود: در پیام فعلی مشخص نشده است.\n۳) موارد نامشخص: باید پیش از نتیجه‌گیری شناسایی شوند.\n۴) گام بعدی: جمع‌آوری شواهد، بررسی فرض‌ها و ارزیابی نتیجه.",limitations:["این موتور چارچوب ساختاریافته می‌سازد؛ استدلال عمومی یا اثبات صحت نتیجه را انجام نمی‌دهد."]};
