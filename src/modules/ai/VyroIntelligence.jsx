@@ -271,7 +271,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       }
       if (data?.error) throw new Error(data.error);
       if (data?.quota) setQuota(data.quota);
-      if (data?.model) setModel(data.model);
+      if (data?.engine?.id || data?.model) setModel(data?.engine?.id || data.model);
       const answer = data?.answer || (data?.imageUrl ? 'تصویر ساخته شد.' : '');
       if (!answer && !data?.imageUrl) throw new Error('پاسخی از موتور دریافت نشد.');
       const assistantRow = {
@@ -325,7 +325,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
 
   return <section className={'vyro-intel card '+(embedded?'vyro-intel-embedded':'')}>
     <div className="vyro-intel-head">
-      <div className="vyro-intel-brand"><span className="feature-icon">{React.createElement(activeService.icon,{size:22})}</span><div><h2>{lockedService?activeService.title:'هوش مصنوعی وایرو'}</h2><small>{lockedService?activeService.subtitle:'موتور مستقل · بدون OpenAI API'}</small></div></div>
+      <div className="vyro-intel-brand"><span className="feature-icon">{React.createElement(activeService.icon,{size:22})}</span><div><h2>{lockedService?activeService.title:'هوش مصنوعی وایرو'}</h2><small>{lockedService?activeService.subtitle:'هسته ترکیبی SI · موتور مستقل وایرو'}</small></div></div>
       <div className="vyro-intel-tools">
         <span className="vyro-tier-pill">{planName}</span>
         <button type="button" className="vyro-icon-btn" onClick={() => { setHistoryOpen(v => !v); setSettingsOpen(false); }} title="تاریخچه"><History size={18}/></button>
