@@ -370,7 +370,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       <div ref={bottomRef}/>
     </div>
     {quota && <div className="vyro-quota-note">سهمیه امروز: {Number(quota.used || 0).toLocaleString('fa-IR')} از {Number(quota.limit || 0).toLocaleString('fa-IR')} · باقی‌مانده {Number(quota.remaining || 0).toLocaleString('fa-IR')}</div>}
-    {model && <div className="vyro-model-note">مدل فعال: {model} · پردازش روی Workers AI</div>}
+    {model && <div className="vyro-model-note">موتور فعال: {model} · {model.startsWith('si.') ? 'پردازش توسط هسته تخصصی SI' : 'پردازش روی Workers AI'}</div>}
     {notice && <div className="vyro-intel-notice">{notice}</div>}
     <form className="vyro-intel-compose" onSubmit={send}>
       {attachment && <div className="vyro-file-chip"><FileText size={14}/>{attachment.name}<button type="button" onClick={() => setAttachment(null)}><X size={14}/></button></div>}
