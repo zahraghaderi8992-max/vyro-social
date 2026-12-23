@@ -8,6 +8,7 @@ on:
       - work/vyro-core-upgrade-2026-11-04
       - work/chat-cloud-sync-and-gif-send-2026-11-05
       - work/vyro-structure-polish-2026-11-08
+      - work/si-core-integration-2026-12-23
   workflow_dispatch:
 
 permissions:
@@ -29,6 +30,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Run unit tests
+        run: npm test
       - name: Build web application
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}

@@ -1,3 +1,5 @@
+import { routeSIRequest, SI_HYBRID_SYSTEM_PROMPT } from "./si-core.js";
+
 export default {
  async fetch(request, env) {
   const origin = request.headers.get("Origin") || "";
@@ -102,6 +104,7 @@ export default {
     image: "@cf/black-forest-labs/flux-1-schnell"
    },
    openai_api_key_required: false,
+   intelligence_core: "SI Hybrid Core v0.1",
    checked_at: new Date().toISOString()
   });
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -172,6 +175,7 @@ export default {
     .filter(m => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
     .slice(-18).map(m => ({ role: m.role, content: m.content.slice(0, 9000) })) : [];
    if (!messages.length || messages[messages.length - 1].role !== "user") return json({ error: "پیام کاربر ارسال نشده است." }, 400);
+   const siUserPrompt = messages[messages.length - 1].content;
 
    const preferences = body && body.preferences && typeof body.preferences === "object" ? body.preferences : {};
    const customInstructions = typeof preferences.custom_instructions === "string" ? preferences.custom_instructions.slice(0, 2500) : "";
@@ -265,7 +269,7 @@ export default {
     }
    };
 
-   const base = "تو یکی از سرویس‌های هوشمند مستقل وایرو هستی. پاسخ را به زبان کاربر بده؛ فارسی زبان پیش‌فرض است. دقیق، صادق، امن و کاربردی باش. هرگز ادعا نکن کاری را اجرا، ذخیره، بررسی یا deploy کرده‌ای مگر واقعاً در همین درخواست انجام شده باشد.";
+   const base = SI_HYBRID_SYSTEM_PROMPT + " تو یکی از سرویس‌های هوشمند مستقل وایرو هستی. پاسخ را به زبان کاربر بده؛ فارسی زبان پیش‌فرض است. دقیق، صادق، امن و کاربردی باش. هرگز ادعا نکن کاری را اجرا، ذخیره، بررسی یا deploy کرده‌ای مگر واقعاً در همین درخواست انجام شده باشد.";
    const prompts = {
     assistant: base + " نقش تو Vyro AI است؛ دستیار عمومی و چندمنظوره وایرو. برای آموزش، تحلیل، برنامه‌ریزی، نوشتن، حل مسئله و پرسش‌های عمومی کمک کن. اگر چیزی را نمی‌دانی شفاف بگو. لحن انتخاب‌شده: " + tone + ". زبان ترجیحی: " + language + ".",
     support: base + " نقش تو Vyro Support، پشتیبان اختصاصی محصول وایرو است؛ نه دستیار عمومی. راهنمایی‌ها را بر اساس این دانش‌نامه بده: وایرو یک شبکه اجتماعی با تب‌های اکسپلور، چت، هوش مصنوعی، موزیو و پروفایل است؛ ادمین‌ها پنل مدیریت جدا دارند. ثبت‌نام ممکن است به کد دعوت نیاز داشته باشد. چت از گفت‌وگوی خصوصی، گروه و کانال پشتیبانی می‌کند. پیام‌های ذخیره‌شده برای هر کاربر شخصی‌اند. اکسپلور شامل استوری و پست است. موزیو کتابخانه، علاقه‌مندی و آلبوم شخصی دارد. اگر مشکل حساب، پرداخت، امنیت، حذف حساب یا دسترسی پیش آمد، رمز عبور، کد یک‌بارمصرف یا توکن درخواست نکن؛ متن خطا، زمان تقریبی و نام بخش را بپرس. هرگز سیاست یا قابلیت تأییدنشده را قطعی معرفی نکن. برای حل‌نشدنی‌ها پیشنهاد بده از مسیر پشتیبانی انسانی/پیام به ادمین داخل وایرو پیگیری شود. پاسخ‌ها مرحله‌به‌مرحله و کوتاه باشند.",
@@ -281,6 +285,19 @@ export default {
     messages[messages.length - 1].content += "\n\n[محتوای فایل پیوست: " + fileName + "]\n" + fileContent + "\n[پایان فایل]";
    }
 
+   const siResult = (service === "assistant" || service === "code")
+    ? routeSIRequest({ input: siUserPrompt, document: typeof body.attachment?.content === "string" ? body.attachment.content.slice(0, 12000) : "", service })
+    : null;
+   if (siResult) return json({
+    answer: siResult.answer,
+    service,
+    provider: "SI Hybrid Core",
+    model: siResult.engineId,
+    engine: { id: siResult.engineId, version: siResult.version, limitations: siResult.limitations },
+    tier,
+    quota
+   });
+
    const model = tier === "proplus" ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" :
     tier === "plus" ? "@cf/meta/llama-3.1-8b-instruct-fast" : "@cf/meta/llama-3.2-3b-instruct";
    const maxTokens = tier === "proplus" ? 1800 : tier === "plus" ? 1200 : 700;
@@ -294,7 +311,8 @@ export default {
    return json({
     answer,
     service,
-    provider: "Cloudflare Workers AI",
+    provider: "SI Hybrid Core + Cloudflare Workers AI",
+    engine: { id: "si.orchestrator", version: "0.1" },
     model,
     tier,
     quota
