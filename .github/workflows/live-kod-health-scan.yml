@@ -43,10 +43,10 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               state: 'open',
-              labels: 'live-kod',
+              labels: 'bug',
               per_page: 100
             });
-            if (existing.some(issue => issue.body?.includes(sha))) {
+            if (existing.some(issue => issue.title?.startsWith('[Live Kod]') && issue.body?.includes(sha))) {
               core.info('A Live Kod issue already exists for this commit.');
               return;
             }
@@ -54,7 +54,7 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               title,
-              labels: ['live-kod', 'bug'],
+              labels: ['bug'],
               body: [
                 'Live Kod detected a failed automated health scan.',
                 '',
