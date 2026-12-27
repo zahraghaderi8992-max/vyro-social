@@ -1787,27 +1787,12 @@ input[type=file]{
 .music-playlist-row .track-icon{width:32px;height:32px;display:grid;place-items:center;border:1px solid rgba(255,215,0,.16);border-radius:9px;background:rgba(255,215,0,.05);color:#ffd700}
 
 
-/* VYRO SI chat surface and owner agent inbox */
-.vyro-intel{gap:15px;padding:18px;border:1px solid var(--vyro-glass-border,rgba(212,177,63,.18));border-radius:20px;background:linear-gradient(180deg,rgba(16,18,25,.96),rgba(8,10,15,.98))}
-.vyro-intel-head{padding-bottom:10px;border-bottom:1px solid var(--line)}
-.vyro-intel-brand h2{font-size:18px;letter-spacing:-.2px}
-.vyro-intel-messages{flex:1;min-height:290px;max-height:58dvh;padding:14px 4px;border:0;border-radius:0;background:transparent}
-.vyro-intel-message{max-width:min(88%,760px);padding:13px 15px;border-radius:16px}
-.vyro-intel-message.assistant{background:rgba(31,34,43,.56);border-color:rgba(255,255,255,.07)}
-.vyro-intel-message.user{background:color-mix(in srgb,var(--lime) 9%,rgba(18,20,27,.92));border-color:color-mix(in srgb,var(--lime) 24%,var(--line))}
-.vyro-intel-message.system{align-self:center;max-width:96%;background:rgba(120,130,150,.08);border-style:dashed;color:var(--muted)}
-.vyro-intel-message p{font-size:13px;line-height:2}
-.vyro-intel-compose{padding:10px 12px;border-radius:19px;background:rgba(20,22,29,.92);box-shadow:0 10px 32px rgba(0,0,0,.18)}
-.vyro-compose-row textarea{min-height:42px;max-height:180px;padding:12px 14px;border-radius:14px;font-size:13px}
-.vyro-compose-tool,.vyro-intel-send{width:42px;height:42px;flex-basis:42px;border-radius:13px}
-.vyro-intel-settings,.vyro-intel-history{border-radius:16px;padding:15px;background:rgba(15,17,23,.94)}
-.vyro-agent-jobs{display:grid;gap:10px;padding:13px;border:1px solid var(--line);border-radius:16px;background:rgba(12,14,20,.78)}
-.vyro-agent-job{display:grid;gap:7px;padding:12px;border:1px solid var(--line);border-radius:13px;background:rgba(25,27,35,.7)}
-.vyro-agent-job>b{font-size:12px;line-height:1.8}
-.vyro-agent-job>small{font-size:10px;color:var(--muted)}
-.vyro-agent-job>p{margin:0;font-size:11px;line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}
-.vyro-agent-job-actions{display:flex;flex-wrap:wrap;gap:8px}
-.vyro-agent-job-actions button{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:inherit;font:inherit;font-size:11px}
-.vyro-agent-job-actions button:first-child{border-color:rgba(107,197,138,.45);color:#83d6a0}
-.vyro-agent-job-actions button:last-child{border-color:rgba(220,100,100,.4);color:#e39a9a}
-@media(max-width:700px){.vyro-intel{padding:12px;border-radius:16px}.vyro-intel-messages{max-height:52dvh;min-height:220px}.vyro-intel-message{max-width:96%}.vyro-compose-tool,.vyro-intel-send{width:36px;height:38px;flex-basis:36px}}
+.vyro-agent-operator-panel>input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:inherit;font:inherit;font-size:12px}
+.vyro-agent-operator-checks{display:flex;flex-wrap:wrap;gap:12px}
+.vyro-agent-operator-checks label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px}
+.vyro-agent-operator-checks input{accent-color:var(--lime)}
+.vyro-agent-operator-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.vyro-agent-operator-row>span{display:grid;gap:3px;min-width:0}
+.vyro-agent-operator-row b{font-size:11px;overflow-wrap:anywhere}
+.vyro-agent-operator-row small{font-size:9px;color:var(--muted)}
+.vyro-agent-operator-row button{padding:7px 10px;border:1px solid rgba(220,100,100,.4);border-radius:9px;background:transparent;color:#e39a9a;font:inherit;font-size:10px}
