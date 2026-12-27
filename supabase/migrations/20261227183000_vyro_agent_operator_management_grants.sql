@@ -1,0 +1,1 @@
+grant insert, update, delete on public.vyro_agent_operators to authenticated;
