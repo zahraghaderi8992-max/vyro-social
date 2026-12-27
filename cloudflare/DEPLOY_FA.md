@@ -33,3 +33,16 @@ npx wrangler@latest secret put TURNSTILE_SECRET
 - اگر درخواست تخصصی پاسخ نداد، وضعیت quota و لاگ Worker را بررسی کن.
 
 این تنظیمات فقط استقرار Worker را آماده می‌کند؛ فایل‌ها تا اجرای فرمان deploy روی Cloudflare فعال نمی‌شوند.
+
+
+## انتشار نسخه جدید موتور SI وایرو از GitHub Actions
+
+فایل `.github/workflows/deploy-vyro-ai-engine.yml` فقط با اجرای دستی از بخش Actions منتشر می‌شود؛ هیچ انتشار خودکاری از شاخه آزمایشی انجام نمی‌دهد.
+
+پیش از اجرا، این دو Secret را در تنظیمات مخزن GitHub ثبت کن:
+- `CLOUDFLARE_API_TOKEN`: توکن Cloudflare با دسترسی ویرایش Workers.
+- `CLOUDFLARE_ACCOUNT_ID`: شناسه حساب Cloudflare.
+
+سپس از GitHub → Actions → Deploy VYRO SI AI Engine → Run workflow استفاده کن. تنظیمات binding مدل‌های Workers AI در `cloudflare/wrangler.toml` تعریف شده است. Secretهای موجود Worker مانند `TURNSTILE_SECRET` باید در داشبورد Cloudflare باقی بمانند؛ هیچ secretی داخل مخزن یا فایل تنظیمات قرار نده.
+
+این انتشار را فقط پس از ادغام شاخه و بررسی تست‌ها انجام بده. انتشار Worker مستقل از انتشار وب‌اپ و Edge Functionهای Supabase است.
