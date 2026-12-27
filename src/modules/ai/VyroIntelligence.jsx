@@ -53,7 +53,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   const [modelCatalog, setModelCatalog] = useState([]);
   const [attachment, setAttachment] = useState(null);
   const [imageMode, setImageMode] = useState(false);
-  const [preferences, setPreferences] = useState({ custom_instructions: '', tone: 'friendly', language: 'auto', memory_enabled: true, selected_model_id: 'si-hybrid' });
+  const [preferences, setPreferences] = useState({ custom_instructions: '', tone: 'friendly', language: 'auto', memory_enabled: true, selected_model_id: 'si-hybrid', selected_media_model_id: 'cf-flux-image' });
   const [copiedId, setCopiedId] = useState(null);
   const fileRef = useRef(null);
   const bottomRef = useRef(null);
@@ -66,6 +66,11 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
     const rank = { free: 0, pro: 1, proplus: 2, owner: 3 };
     const currentRank = rank[isOwner ? 'owner' : tier] ?? 0;
     return modelCatalog.filter(item => Array.isArray(item.capability_tags) && item.capability_tags.includes('chat') && (rank[item.tier_minimum] ?? 99) <= currentRank);
+  }, [modelCatalog, tier, isOwner]);
+  const availableMediaModels = useMemo(() => {
+    const rank = { free: 0, pro: 1, proplus: 2, owner: 3 };
+    const currentRank = rank[isOwner ? 'owner' : tier] ?? 0;
+    return modelCatalog.filter(item => Array.isArray(item.capability_tags) && (item.capability_tags.includes('image') || item.capability_tags.includes('video')) && (rank[item.tier_minimum] ?? 99) <= currentRank);
   }, [modelCatalog, tier, isOwner]);
 
   const notify = useCallback((message) => {
@@ -108,13 +113,13 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       setPageLoading(true);
       const [chatResult, prefResult, modelResult] = await Promise.all([
         supabase.from('vyro_ai_conversations').select('id,user_id,service,title,archived,created_at,updated_at').eq('user_id', userId).order('updated_at', { ascending: false }).limit(120),
-        supabase.from('vyro_ai_preferences').select('custom_instructions,tone,language,memory_enabled,selected_model_id').eq('user_id', userId).maybeSingle(),
-        supabase.from('vyro_ai_model_catalog').select('id,display_name,provider,capability_tags,tier_minimum').eq('enabled', true).order('is_default', { ascending: false })
+        supabase.from('vyro_ai_preferences').select('custom_instructions,tone,language,memory_enabled,selected_model_id,selected_media_model_id').eq('user_id', userId).maybeSingle(),
+        supabase.from('vyro_ai_model_catalog').select('id,display_name,provider,capability_tags,tier_minimum,enabled,is_default').order('is_default', { ascending: false })
       ]);
       if (!live) return;
       if (chatResult.error) notify('تاریخچه هوش مصنوعی بارگذاری نشد: ' + chatResult.error.message);
       setConversations(chatResult.data || []);
-      if (prefResult.data) setPreferences({ custom_instructions: '', tone: 'friendly', language: 'auto', memory_enabled: true, selected_model_id: 'si-hybrid', ...prefResult.data });
+      if (prefResult.data) setPreferences({ custom_instructions: '', tone: 'friendly', language: 'auto', memory_enabled: true, selected_model_id: 'si-hybrid', selected_media_model_id: 'cf-flux-image', ...prefResult.data });
       else setPreferences(previous => ({ ...previous, selected_model_id: 'si-hybrid' }));
       if (!modelResult.error) setModelCatalog(modelResult.data || []);
       setPageLoading(false);
@@ -210,6 +215,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       language: preferences.language,
       memory_enabled: preferences.memory_enabled,
       selected_model_id: preferences.selected_model_id || 'si-hybrid',
+      selected_media_model_id: preferences.selected_media_model_id || 'cf-flux-image',
       updated_at: new Date().toISOString()
     }, { onConflict: 'user_id' });
     if (error) notify('تنظیمات ذخیره نشد: ' + error.message);
@@ -265,7 +271,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       const payloadMessages = [...history, { role: 'user', content: imageMode ? value : (value || 'لطفاً فایل پیوست را بررسی کن.') }];
       const body = {
         service,
-        modelId: imageMode ? 'cf-flux-image' : (preferences.selected_model_id || 'si-hybrid'),
+        modelId: imageMode ? (preferences.selected_media_model_id || 'cf-flux-image') : (preferences.selected_model_id || 'si-hybrid'),
         messages: payloadMessages,
         preferences,
         projectSnapshot: {
@@ -365,7 +371,8 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
 
     {settingsOpen && <div className="vyro-intel-settings">
       <div className="vyro-intel-subhead"><div><b>تنظیمات هوش مصنوعی</b><small>شخصی‌سازی پاسخ‌های Vyro AI</small></div><button type="button" onClick={() => setSettingsOpen(false)}><X size={17}/></button></div>
-      <label>مدل پاسخ‌گو<select value={preferences.selected_model_id || 'si-hybrid'} onChange={e => setPreferences(v => ({ ...v, selected_model_id: e.target.value }))}>{availableModels.map(item => <option key={item.id} value={item.id}>{item.display_name} · {item.provider}</option>)}</select></label>
+      <label>مدل پاسخ‌گو<select value={preferences.selected_model_id || 'si-hybrid'} onChange={e => setPreferences(v => ({ ...v, selected_model_id: e.target.value }))}>{availableModels.map(item => <option key={item.id} value={item.id} disabled={!item.enabled}>{item.display_name} · {item.provider}{item.enabled ? '' : ' · نیازمند اتصال'}</option>)}</select></label>
+      <label>مدل تولید تصویر/ویدیو<select value={preferences.selected_media_model_id || 'cf-flux-image'} onChange={e => setPreferences(v => ({ ...v, selected_media_model_id: e.target.value }))}>{availableMediaModels.map(item => <option key={item.id} value={item.id} disabled={!item.enabled}>{item.display_name} · {item.provider}{item.enabled ? '' : ' · نیازمند اتصال'}</option>)}</select></label>
       <label>لحن پاسخ‌ها<select value={preferences.tone} onChange={e => setPreferences(v => ({ ...v, tone: e.target.value }))}><option value="friendly">دوستانه</option><option value="professional">حرفه‌ای</option><option value="creative">خلاقانه</option><option value="concise">کوتاه و مستقیم</option></select></label>
       <label>زبان پاسخ<select value={preferences.language} onChange={e => setPreferences(v => ({ ...v, language: e.target.value }))}><option value="auto">مطابق زبان پیام</option><option value="fa">فارسی</option><option value="en">انگلیسی</option></select></label>
       <label>دستورهای شخصی‌سازی<textarea rows="3" maxLength={3000} value={preferences.custom_instructions} onChange={e => setPreferences(v => ({ ...v, custom_instructions: e.target.value }))} placeholder="مثلاً پاسخ‌ها را با مثال و مرحله‌به‌مرحله بنویس…"/></label>
