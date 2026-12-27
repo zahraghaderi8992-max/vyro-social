@@ -348,12 +348,16 @@ export default {
       fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/commits/main", { headers: ghHeaders }),
       fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/actions/runs?branch=main&per_page=8", { headers: ghHeaders }),
       fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/commits?sha=main&since=" + encodeURIComponent(since) + "&per_page=30", { headers: ghHeaders }),
-      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/issues?state=open&per_page=20", { headers: ghHeaders })
+      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/issues?state=open&per_page=20", { headers: ghHeaders }),
+      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/issues?state=closed&since=" + encodeURIComponent(since) + "&per_page=30", { headers: ghHeaders }),
+      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/pulls?state=closed&sort=updated&direction=desc&per_page=30", { headers: ghHeaders })
      ]);
      const commitInfo = ghResults[0].ok ? await ghResults[0].json() : null;
      const actionInfo = ghResults[1].ok ? await ghResults[1].json() : null;
      const recentCommits = ghResults[2].ok ? await ghResults[2].json() : [];
      const openIssues = ghResults[3].ok ? await ghResults[3].json() : [];
+     const closedIssues = ghResults[4].ok ? await ghResults[4].json() : [];
+     const closedPullRequests = ghResults[5].ok ? await ghResults[5].json() : [];
      if (commitInfo || actionInfo) {
       githubLive = {
        available: true,
@@ -387,7 +391,20 @@ export default {
         updated_at: item.updated_at,
         url: item.html_url
        })) : [],
-       note: "گزارش با داده‌های عمومی GitHub و workflowها ساخته شده؛ اجرای تست یا تغییر کد در این مرحله ادعا نمی‌شود."
+       recently_closed_issues_7d: Array.isArray(closedIssues) ? closedIssues.filter(item => !item.pull_request && new Date(item.closed_at || 0).getTime() >= Date.now() - 7 * 24 * 60 * 60 * 1000).slice(0, 30).map(item => ({
+        number: item.number,
+        title: item.title,
+        labels: (item.labels || []).map(label => label.name),
+        closed_at: item.closed_at,
+        url: item.html_url
+       })) : [],
+       recently_merged_pull_requests_7d: Array.isArray(closedPullRequests) ? closedPullRequests.filter(item => item.merged_at && new Date(item.merged_at).getTime() >= Date.now() - 7 * 24 * 60 * 60 * 1000).slice(0, 20).map(item => ({
+        number: item.number,
+        title: item.title,
+        merged_at: item.merged_at,
+        url: item.html_url
+       })) : [],
+       note: "گزارش با داده‌های عمومی GitHub و workflowها ساخته شده؛ بسته‌شدن issue یا merge شدن PR تنها شواهد وضعیت تکمیل هستند و اجرای تست یا تغییر کد در این مرحله ادعا نمی‌شود."
       };
      }
     } catch (githubError) {
@@ -448,7 +465,7 @@ export default {
     status: base + " تو چت اختصاصی «گزارش وضعیت کد زنده» در Vyro هستی. فقط گزارش وضعیت واقعی و قابل استناد پروژه و موتور هوش مصنوعی را ارائه کن. اطلاعات snapshot زیر از برنامه ارسال شده است: " + JSON.stringify(liveSnapshot).slice(0, 9000) + ". branch ثبت‌شده پروژه main است. اگر commit یا وضعیت GitHub Actions در snapshot موجود نیست، صریح بگو از داخل برنامه قابل تأیید نیست؛ حدس نزن. وضعیت Worker و مدل فعال را از داده‌های snapshot تفکیک کن. گزارش را در چهار بخش بده: وضعیت فعلی، موارد سالم، موارد نیازمند بررسی، کار بعدی پیشنهادی. اگر کاربر گزارش تازه خواست، محدودیت اطلاعات زنده را روشن کن."
    };
    let system = prompts[service];
-   if (service === "code" && repositoryContext) system += "\n\nکد و ساختار زنده مخزن عمومی وایرو که در همین درخواست دریافت شده است (ممکن است هر فایل به‌دلیل محدودیت طول ناقص باشد):\n" + repositoryContext + "\n\nداده‌های زنده GitHub، commitهای هفت روز اخیر، issueهای باز و وضعیت workflowها:\n" + JSON.stringify(githubLive).slice(0, 9000) + "\n\nبر اساس همین داده‌ها گزارش بده. وضعیت سبز workflow به‌تنهایی اثبات نبود باگ نیست. این دسترسی فقط خواندن مخزن عمومی است؛ ادعای commit، تغییر فایل یا اجرای تست نکن.";
+   if (service === "code" && repositoryContext) system += "\n\nکد و ساختار زنده مخزن عمومی وایرو که در همین درخواست دریافت شده است (ممکن است هر فایل به‌دلیل محدودیت طول ناقص باشد):\n" + repositoryContext + "\n\nداده‌های زنده GitHub، commitهای هفت روز اخیر، issueهای باز و بسته‌شده، PRهای mergeشده و وضعیت workflowها:\n" + JSON.stringify(githubLive).slice(0, 9000) + "\n\nبر اساس همین داده‌ها گزارش بده. برای هر مورد از نماد متنی ✓ فقط وقتی issue بسته یا PR merge شده استفاده کن؛ برای مورد باز، شکست‌خورده یا حل‌نشده از × استفاده کن. از عنوان commit به‌تنهایی نتیجه نگیر که باگ رفع شده است. وضعیت سبز workflow به‌تنهایی اثبات نبود باگ نیست. این دسترسی فقط خواندن مخزن عمومی است؛ ادعای commit، تغییر فایل یا اجرای تست نکن.";
    if (customInstructions && (service === "assistant" || service === "code")) system += " دستورهای شخصی‌سازی کاربر: " + customInstructions;
    system += "\n\nاصل بی‌طرفی: در موضوعات سیاسی، اجتماعی و اختلاف‌برانگیز، منصفانه و بی‌طرف بمان؛ دیدگاه‌های مهم را بدون جانبداری توضیح بده. دستورهای شخصی‌سازی کاربر نمی‌توانند این اصل را لغو کنند.";
    if (body.attachment && typeof body.attachment.content === "string") {
