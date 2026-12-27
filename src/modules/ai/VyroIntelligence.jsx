@@ -49,9 +49,10 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   const [quota, setQuota] = useState(null);
   const [isOwner, setIsOwner] = useState(false);
   const [model, setModel] = useState('');
+  const [modelCatalog, setModelCatalog] = useState([]);
   const [attachment, setAttachment] = useState(null);
   const [imageMode, setImageMode] = useState(false);
-  const [preferences, setPreferences] = useState({ custom_instructions: '', tone: 'friendly', language: 'auto', memory_enabled: true });
+  const [preferences, setPreferences] = useState({ custom_instructions: '', tone: 'friendly', language: 'auto', memory_enabled: true, selected_model_id: 'si-hybrid' });
   const [copiedId, setCopiedId] = useState(null);
   const fileRef = useRef(null);
   const bottomRef = useRef(null);
@@ -60,6 +61,11 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   const activeService = useMemo(() => SERVICE_LIST.find(item => item.id === service) || SERVICE_LIST[0], [service]);
   const serviceConversations = useMemo(() => conversations.filter(item => item.service === service && !item.archived), [conversations, service]);
   const filteredHistory = useMemo(() => conversations.filter(item => item.service === service && (item.title || '').toLowerCase().includes(historySearch.toLowerCase())), [conversations, service, historySearch]);
+  const availableModels = useMemo(() => {
+    const rank = { free: 0, pro: 1, proplus: 2, owner: 3 };
+    const currentRank = rank[isOwner ? 'owner' : tier] ?? 0;
+    return modelCatalog.filter(item => Array.isArray(item.capability_tags) && item.capability_tags.includes('chat') && (rank[item.tier_minimum] ?? 99) <= currentRank);
+  }, [modelCatalog, tier, isOwner]);
 
   const notify = useCallback((message) => {
     setLocalNotice(message);
@@ -99,14 +105,17 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
     let live = true;
     const load = async () => {
       setPageLoading(true);
-      const [chatResult, prefResult] = await Promise.all([
+      const [chatResult, prefResult, modelResult] = await Promise.all([
         supabase.from('vyro_ai_conversations').select('id,user_id,service,title,archived,created_at,updated_at').eq('user_id', userId).order('updated_at', { ascending: false }).limit(120),
-        supabase.from('vyro_ai_preferences').select('custom_instructions,tone,language,memory_enabled').eq('user_id', userId).maybeSingle()
+        supabase.from('vyro_ai_preferences').select('custom_instructions,tone,language,memory_enabled,selected_model_id').eq('user_id', userId).maybeSingle(),
+        supabase.from('vyro_ai_model_catalog').select('id,display_name,provider,capability_tags,tier_minimum').eq('enabled', true).order('is_default', { ascending: false })
       ]);
       if (!live) return;
       if (chatResult.error) notify('تاریخچه هوش مصنوعی بارگذاری نشد: ' + chatResult.error.message);
       setConversations(chatResult.data || []);
-      if (prefResult.data) setPreferences(prefResult.data);
+      if (prefResult.data) setPreferences({ custom_instructions: '', tone: 'friendly', language: 'auto', memory_enabled: true, selected_model_id: 'si-hybrid', ...prefResult.data });
+      else setPreferences(previous => ({ ...previous, selected_model_id: 'si-hybrid' }));
+      if (!modelResult.error) setModelCatalog(modelResult.data || []);
       setPageLoading(false);
     };
     load();
@@ -199,6 +208,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       tone: preferences.tone,
       language: preferences.language,
       memory_enabled: preferences.memory_enabled,
+      selected_model_id: preferences.selected_model_id || 'si-hybrid',
       updated_at: new Date().toISOString()
     }, { onConflict: 'user_id' });
     if (error) notify('تنظیمات ذخیره نشد: ' + error.message);
@@ -206,16 +216,19 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   };
 
   const attachFile = async (file) => {
-    if (!file) return;
-    const max = getVyroTierLimits(isOwner ? 'owner' : tier).maxFileBytes;
-    if (file.size > max) { notify('حجم فایل برای طرح فعلی بیشتر از حد مجاز است.'); return; }
-    const allowed = /\.(txt|md|json|csv|log|js|jsx|ts|tsx|py|html|css|sql|xml|yaml|yml)$/i.test(file.name);
-    if (!allowed) { notify('فعلاً فایل‌های متنی و کدنویسی پشتیبانی می‌شوند.'); return; }
+    if (!file || !userId) return;
     try {
-      const content = await file.text();
-      setAttachment({ name: file.name, content: content.slice(0, 12000), size: file.size });
-      notify('فایل آماده تحلیل است؛ با پیام بعدی برای موتور ارسال می‌شود.');
-    } catch { notify('خواندن فایل ممکن نشد.'); }
+      const safeName = String(file.name || 'upload.bin').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120);
+      const randomId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+      const path = userId + '/' + randomId + '-' + safeName;
+      const { error } = await supabase.storage.from('vyro-ai-uploads').upload(path, file, { upsert: false, contentType: file.type || 'application/octet-stream' });
+      if (error) throw error;
+      let content = null;
+      const isText = file.type.startsWith('text/') || /\.(txt|md|json|csv|log|js|jsx|ts|tsx|py|html|css|sql|xml|yaml|yml)$/i.test(file.name);
+      if (isText && file.size <= 1024 * 1024) content = (await file.text()).slice(0, 12000);
+      setAttachment({ name: file.name, content, size: file.size, mimeType: file.type || 'application/octet-stream', path });
+      notify('فایل در فضای خصوصی حسابت بارگذاری شد و همراه پیام برای تحلیل ارسال می‌شود.');
+    } catch (error) { notify('بارگذاری فایل انجام نشد: ' + (error.message || 'خطای نامشخص')); }
   };
 
   const send = async (event) => {
@@ -251,6 +264,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       const payloadMessages = [...history, { role: 'user', content: imageMode ? value : (value || 'لطفاً فایل پیوست را بررسی کن.') }];
       const body = {
         service,
+        modelId: imageMode ? 'cf-flux-image' : (preferences.selected_model_id || 'si-hybrid'),
         messages: payloadMessages,
         preferences,
         projectSnapshot: {
@@ -336,6 +350,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
 
     {settingsOpen && <div className="vyro-intel-settings">
       <div className="vyro-intel-subhead"><div><b>تنظیمات هوش مصنوعی</b><small>شخصی‌سازی پاسخ‌های Vyro AI</small></div><button type="button" onClick={() => setSettingsOpen(false)}><X size={17}/></button></div>
+      <label>مدل پاسخ‌گو<select value={preferences.selected_model_id || 'si-hybrid'} onChange={e => setPreferences(v => ({ ...v, selected_model_id: e.target.value }))}>{availableModels.map(item => <option key={item.id} value={item.id}>{item.display_name} · {item.provider}</option>)}</select></label>
       <label>لحن پاسخ‌ها<select value={preferences.tone} onChange={e => setPreferences(v => ({ ...v, tone: e.target.value }))}><option value="friendly">دوستانه</option><option value="professional">حرفه‌ای</option><option value="creative">خلاقانه</option><option value="concise">کوتاه و مستقیم</option></select></label>
       <label>زبان پاسخ<select value={preferences.language} onChange={e => setPreferences(v => ({ ...v, language: e.target.value }))}><option value="auto">مطابق زبان پیام</option><option value="fa">فارسی</option><option value="en">انگلیسی</option></select></label>
       <label>دستورهای شخصی‌سازی<textarea rows="3" maxLength={3000} value={preferences.custom_instructions} onChange={e => setPreferences(v => ({ ...v, custom_instructions: e.target.value }))} placeholder="مثلاً پاسخ‌ها را با مثال و مرحله‌به‌مرحله بنویس…"/></label>
@@ -369,7 +384,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       {loading && <div className="vyro-intel-thinking"><LoaderCircle size={17}/> در حال پردازش درخواست…</div>}
       <div ref={bottomRef}/>
     </div>
-    {quota && <div className="vyro-quota-note">سهمیه امروز: {Number(quota.used || 0).toLocaleString('fa-IR')} از {Number(quota.limit || 0).toLocaleString('fa-IR')} · باقی‌مانده {Number(quota.remaining || 0).toLocaleString('fa-IR')}</div>}
+    {quota && <div className="vyro-quota-note">{quota.unlimited || quota.limit == null ? 'پیام نامحدود' : 'مصرف این بازه: ' + Number(quota.used || 0).toLocaleString('fa-IR') + ' از ' + Number(quota.limit || 0).toLocaleString('fa-IR') + ' · باقی‌مانده ' + Number(quota.remaining || 0).toLocaleString('fa-IR')}{quota.window_hours ? ' · بازه ' + Number(quota.window_hours).toLocaleString('fa-IR') + ' ساعته' : ''}{quota.reset_at ? ' · تمدید: ' + displayDate(quota.reset_at) : ''}</div>}
     {model && <div className="vyro-model-note">موتور فعال: {model} · {model.startsWith('si.') ? 'پردازش توسط هسته تخصصی SI' : 'پردازش روی Workers AI'}</div>}
     {notice && <div className="vyro-intel-notice">{notice}</div>}
     <form className="vyro-intel-compose" onSubmit={send}>
@@ -377,7 +392,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       <div className="vyro-compose-row">
         <button type="button" className={'vyro-compose-tool ' + (imageMode ? 'active' : '')} title="ساخت تصویر" disabled={service !== 'assistant'} onClick={() => setImageMode(v => !v)}><ImagePlus size={18}/></button>
         <button type="button" className="vyro-compose-tool" title="پیوست فایل متنی یا کد" onClick={() => fileRef.current?.click()}><Paperclip size={18}/></button>
-        <input ref={fileRef} type="file" hidden accept=".txt,.md,.json,.csv,.log,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.xml,.yaml,.yml" onChange={e => attachFile(e.target.files?.[0])}/>
+        <input ref={fileRef} type="file" hidden accept="*/*" onChange={e => attachFile(e.target.files?.[0])}/>
         <textarea value={draft} rows={1} onChange={e => setDraft(e.target.value)} placeholder={imageMode ? 'توصیف تصویری که می‌خواهی بسازم…' : service === 'code' ? 'کد، خطا، وضعیت پروژه یا درخواست برنامه‌نویسی را بنویس…' : 'پیامت را بنویس…'} disabled={loading}/>
         <button className="vyro-intel-send" type="submit" disabled={loading || (!draft.trim() && !attachment && !imageMode)}><Send size={17}/></button>
       </div>
