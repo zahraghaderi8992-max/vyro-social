@@ -9,6 +9,7 @@ on:
       - work/chat-cloud-sync-and-gif-send-2026-11-05
       - work/vyro-structure-polish-2026-11-08
       - work/si-core-integration-2026-12-23
+      - feature/vyro-si-agent-suite
   workflow_dispatch:
 
 permissions:
