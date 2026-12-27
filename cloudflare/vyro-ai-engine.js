@@ -167,9 +167,9 @@ export default {
     const blockedPath = path => (
      path.startsWith(".github/") || path.startsWith("supabase/migrations/") ||
      path === "package.json" || path === "package-lock.json" ||
-     path.includes("/auth/") || /billing|payment|secret|credential|wrangler\\.toml/i.test(path)
+     path.includes("/auth/") || /billing|payment|secret|credential|wrangler\.toml/i.test(path)
     );
-    const mentioned = [...job.prompt.matchAll(/(?:src|cloudflare|supabase\\/functions|docs|tests)\\/[A-Za-z0-9._/-]+/g)].map(match => match[0]);
+    const mentioned = [...job.prompt.matchAll(/(?:src|cloudflare|supabase\/functions|docs|tests)\/[A-Za-z0-9._/-]+/g)].map(match => match[0]);
     const defaultPaths = [
      "src/modules/ai/VyroIntelligence.jsx",
      "src/modules/ai/VyroOwnerAgents.jsx",
@@ -193,11 +193,11 @@ export default {
      if (response.status === 404) { sourceFiles.push({ path, sha: null, content: "" }); continue; }
      if (!response.ok) return json({ error: "خواندن فایل از GitHub انجام نشد: " + path, code: "EDIT_SORC_SOURCE_READ_FAILED" }, 502);
      const item = await response.json();
-     const raw = Uint8Array.from(atob(String(item.content || "").replace(/\\s/g, "")), c => c.charCodeAt(0));
+     const raw = Uint8Array.from(atob(String(item.content || "").replace(/\s/g, "")), c => c.charCodeAt(0));
      sourceFiles.push({ path, sha: item.sha, content: new TextDecoder().decode(raw).slice(0, 26000) });
     }
-    const systemPrompt = "تو Edit Sorce هستی؛ مهندس تغییر کد VYRO. فقط فایل‌های داده‌شده را تغییر بده. کد امن، کم‌تغییر و سازگار با ساختار موجود بنویس. هیچ تغییری در احراز هویت، پرداخت، مجوزها، migrations، secrets، تنظیمات deployment یا workflow ایجاد نکن. هیچ تستی را حذف یا تضعیف نکن. خروجی فقط JSON معتبر با شکل {\\\"summary\\\":\\\"...\\\",\\\"files\\\":[{\\\"path\\\":\\\"مسیر دقیق از فایل‌های داده‌شده\\\",\\\"content\\\":\\\"محتوای کامل فایل\\\"}]} باشد. فقط فایل‌هایی را برگردان که واقعاً تغییر کرده‌اند؛ اگر تغییر امن نیست files را خالی بگذار. هیچ markdown یا متن اضافی خارج از JSON ننویس.";
-    const modelInput = "وظیفه تأییدشده مالک:\\n" + job.prompt + "\\n\\nفایل‌های فعلی:\\n" + JSON.stringify(sourceFiles);
+    const systemPrompt = "تو Edit Sorce هستی؛ مهندس تغییر کد VYRO. فقط فایل‌های داده‌شده را تغییر بده. کد امن، کم‌تغییر و سازگار با ساختار موجود بنویس. هیچ تغییری در احراز هویت، پرداخت، مجوزها، migrations، secrets، تنظیمات deployment یا workflow ایجاد نکن. هیچ تستی را حذف یا تضعیف نکن. خروجی فقط JSON معتبر با شکل {\"summary\":\"...\",\"files\":[{\"path\":\"مسیر دقیق از فایل‌های داده‌شده\",\"content\":\"محتوای کامل فایل\"}]} باشد. فقط فایل‌هایی را برگردان که واقعاً تغییر کرده‌اند؛ اگر تغییر امن نیست files را خالی بگذار. هیچ markdown یا متن اضافی خارج از JSON ننویس.";
+    const modelInput = "وظیفه تأییدشده مالک:\n" + job.prompt + "\n\nفایل‌های فعلی:\n" + JSON.stringify(sourceFiles);
     const aiResult = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
      messages: [{ role: "system", content: systemPrompt }, { role: "user", content: modelInput }],
      max_tokens: 8000,
@@ -262,9 +262,9 @@ export default {
       head: branchName,
       base: "main",
       draft: true,
-      body: "## وظیفه تأییدشده مالک VYRO\\n\\n" + String(patch.summary || job.title) +
-       "\\n\\n- Job ID: " + job.id + "\\n- Files: " + writtenFiles.join(", ") +
-       "\\n- This is an isolated draft PR. No production deployment or automatic merge was performed. CI checks must pass before review."
+      body: "## وظیفه تأییدشده مالک VYRO\n\n" + String(patch.summary || job.title) +
+       "\n\n- Job ID: " + job.id + "\n- Files: " + writtenFiles.join(", ") +
+       "\n- This is an isolated draft PR. No production deployment or automatic merge was performed. CI checks must pass before review."
      })
     });
     const prData = await prResponse.json().catch(() => ({}));
