@@ -296,9 +296,24 @@ export default {
     const fileName = String(body.attachment.name || "attachment.txt").slice(0, 120);
     const fileContent = body.attachment.content.slice(0, 12000);
     messages[messages.length - 1].content += "\n\n[محتوای فایل پیوست: " + fileName + "]\n" + fileContent + "\n[پایان فایل]";
+   } else if (body.attachment && typeof body.attachment.path === "string") {
+    const fileName = String(body.attachment.name || "uploaded-file").slice(0, 120);
+    const objectPath = body.attachment.path;
+    if (!objectPath.startsWith(user.id + "/") || objectPath.includes("..")) return json({ error: "مسیر فایل معتبر نیست." }, 400);
+    const fileUrl = supabaseUrl + "/storage/v1/object/authenticated/vyro-ai-uploads/" + objectPath.split("/").map(encodeURIComponent).join("/");
+    const fileResponse = await fetch(fileUrl, { headers: { "apikey": apiKey, "Authorization": auth } });
+    if (!fileResponse.ok) return json({ error: "فایل بارگذاری‌شده از فضای خصوصی قابل دریافت نیست." }, 422);
+    const mimeType = String(body.attachment.mimeType || fileResponse.headers.get("Content-Type") || "application/octet-stream");
+    const isTextFile = mimeType.startsWith("text/") || /\\.(txt|md|json|csv|log|js|jsx|ts|tsx|py|html|css|sql|xml|yaml|yml)$/i.test(fileName);
+    if (isTextFile) {
+      const fileContent = (await fileResponse.text()).slice(0, 12000);
+      messages[messages.length - 1].content += "\n\n[محتوای فایل پیوست: " + fileName + "]\n" + fileContent + "\n[پایان فایل]";
+    } else {
+      messages[messages.length - 1].content += "\n\n[فایل پیوست دریافت شد: " + fileName + "، نوع: " + mimeType + "، حجم: " + String(body.attachment.size || 0) + " بایت. استخراج محتوای این قالب هنوز به پردازشگر تخصصی متصل نشده است؛ محتوای آن را حدس نزن.]";
+    }
    }
 
-   const siResult = selectedModel.endpoint_key === "si_hybrid"
+   const siResult = selectedModel.endpoint_key === "si_hybrid" && service === "assistant"
     ? routeSIRequest({ input: siUserPrompt, document: typeof body.attachment?.content === "string" ? body.attachment.content.slice(0, 12000) : "", service })
     : null;
    if (siResult) return json({
@@ -312,9 +327,11 @@ export default {
    });
 
    const modelMap = { llama_fast: "@cf/meta/llama-3.2-3b-instruct", llama_strong: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" };
-   const model = modelMap[selectedModel.endpoint_key];
+   const model = selectedModel.endpoint_key === "si_hybrid"
+    ? (tier === "proplus" ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" : tier === "pro" ? "@cf/meta/llama-3.1-8b-instruct-fast" : "@cf/meta/llama-3.2-3b-instruct")
+    : modelMap[selectedModel.endpoint_key];
    if (!model || !modelCapabilities.includes("chat")) return json({ error: "مدل انتخاب‌شده هنوز به ارائه‌دهنده متصل نشده است.", code: "MODEL_PROVIDER_NOT_CONFIGURED" }, 503);
-   const maxTokens = selectedModel.endpoint_key === "llama_strong" ? 1800 : 900;
+   const maxTokens = selectedModel.endpoint_key === "llama_strong" || tier === "proplus" ? 1800 : tier === "pro" ? 1200 : 900;
    const result = await env.AI.run(model, {
     messages: [{ role: "system", content: system }, ...messages],
     max_tokens: maxTokens,
