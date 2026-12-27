@@ -105,7 +105,7 @@ Deno.serve(async (req: Request) => {
     }
     let answer = String(workerBody.answer || "پاسخی دریافت نشد.");
     const createdJobs: unknown[] = [];
-    const taskBlock = answer.match(/\\[\\[VYRO_EDIT_TASKS\\]\\]([\\s\\S]*?)\\[\\[\\/VYRO_EDIT_TASKS\\]\\]/);
+    const taskBlock = answer.match(/\[\[VYRO_EDIT_TASKS\]\]([\s\S]*?)\[\[\/VYRO_EDIT_TASKS\]\]/);
     if (agentKey === "live_kod" && isOwner && taskBlock) {
       try {
         const tasks = JSON.parse(taskBlock[1]);
