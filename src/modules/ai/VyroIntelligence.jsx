@@ -287,8 +287,22 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       if (data?.error) throw new Error(data.error);
       if (data?.quota) setQuota(data.quota);
       if (data?.modelId || data?.engine?.id || data?.model) setModel(data?.modelId || data?.engine?.id || data.model);
-      const answer = data?.answer || (data?.imageUrl ? 'تصویر ساخته شد.' : '');
+      let answer = data?.answer || (data?.imageUrl ? 'تصویر ساخته شد.' : '');
       if (!answer && !data?.imageUrl) throw new Error('پاسخی از موتور دریافت نشد.');
+      const requiresSupportTicket = service === 'support' && answer.includes('[[VYRO_TICKET_REQUIRED]]');
+      if (requiresSupportTicket) {
+        answer = answer.replace('[[VYRO_TICKET_REQUIRED]]', '').trim();
+        const { error: ticketError } = await supabase.from('vyro_support_tickets').insert({
+          user_id: userId,
+          conversation_id: conversation.id,
+          category: 'general',
+          subject: (value || 'درخواست پشتیبانی وایرو').slice(0, 180),
+          description: ('پیام کاربر: ' + visibleText + '\\n\\nپاسخ اولیه AI Support: ' + answer).slice(0, 12000),
+          status: 'received'
+        });
+        if (ticketError) notify('پاسخ آماده شد، اما ثبت تیکت نیازمند تلاش دوباره است: ' + ticketError.message);
+        else notify('درخواستت ثبت شد و برای بررسی مالک ارسال شد.');
+      }
       const assistantRow = {
         role: 'assistant',
         text: answer,
