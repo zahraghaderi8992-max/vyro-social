@@ -53,6 +53,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   const [modelCatalog, setModelCatalog] = useState([]);
   const [attachment, setAttachment] = useState(null);
   const [imageMode, setImageMode] = useState(false);
+  const [fileMode, setFileMode] = useState(false);
   const [preferences, setPreferences] = useState({ custom_instructions: '', tone: 'friendly', language: 'auto', memory_enabled: true, selected_model_id: 'si-hybrid', selected_media_model_id: 'cf-flux-image' });
   const [copiedId, setCopiedId] = useState(null);
   const fileRef = useRef(null);
@@ -241,9 +242,9 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   const send = async (event) => {
     event?.preventDefault?.();
     const value = draft.trim();
-    if ((!value && !attachment && !imageMode) || loading) return;
+    if ((!value && !attachment && !imageMode && !fileMode) || loading) return;
     if (!userId || !supabaseReady) { notify('برای استفاده و ذخیره امن چت، ابتدا وارد حساب وایرو شو.'); return; }
-    if (imageMode && service !== 'assistant') { notify('تولید تصویر فقط در Vyro AI فعال است.'); return; }
+    if ((imageMode || fileMode) && service !== 'assistant') { notify('تولید رسانه و فایل فقط در Vyro AI فعال است.'); return; }
 
     let conversation = conversations.find(item => item.id === activeId);
     try {
@@ -251,7 +252,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       if (!conversation) conversation = await createConversation(service);
       const userText = imageMode ? value : (value || 'لطفاً فایل پیوست را بررسی کن.');
       const visibleText = attachment ? userText + ' · فایل: ' + attachment.name : userText;
-      const userRow = { role: 'user', text: visibleText, attachments: attachment ? [{ name: attachment.name, size: attachment.size }] : [] };
+      const userRow = { role: 'user', text: visibleText, attachments: attachment ? [{ name: attachment.name, size: attachment.size, mimeType: attachment.mimeType, path: attachment.path }] : [] };
       const nextVisible = [...messages.filter(item => item.role !== 'assistant' || item.text !== activeService.intro), userRow];
       setMessages(nextVisible);
       setDraft('');
@@ -272,6 +273,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       const body = {
         service,
         modelId: imageMode ? (preferences.selected_media_model_id || 'cf-flux-image') : (preferences.selected_model_id || 'si-hybrid'),
+        fileGeneration: fileMode,
         messages: payloadMessages,
         preferences,
         projectSnapshot: {
@@ -309,17 +311,32 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
         if (ticketError) notify('پاسخ آماده شد، اما ثبت تیکت نیازمند تلاش دوباره است: ' + ticketError.message);
         else notify('درخواستت ثبت شد و برای بررسی مالک ارسال شد.');
       }
+      let generatedFile = null;
+      if (fileMode && answer) {
+        const extMatch = value.match(/\\.(txt|md|json|csv|html|css|js|ts|sql|xml|yaml|yml)\\b/i);
+        const ext = extMatch?.[1]?.toLowerCase() || (/json/i.test(value) ? 'json' : /csv|excel|جدول/i.test(value) ? 'csv' : /html/i.test(value) ? 'html' : /کد|script/i.test(value) ? 'js' : 'md');
+        const requestedName = value.match(/(?:نام|filename|فایل)\\s*[:=]?\\s*([^\\s/\\\\]+\\.[a-z0-9]{1,8})/i)?.[1];
+        const fileName = (requestedName || ('vyro-output-' + Date.now() + '.' + ext)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+        const mime = ({ json: 'application/json', csv: 'text/csv', html: 'text/html', css: 'text/css', js: 'text/javascript', ts: 'text/plain', sql: 'text/plain', xml: 'application/xml', yaml: 'text/yaml', yml: 'text/yaml', md: 'text/markdown', txt: 'text/plain' })[ext] || 'text/plain';
+        const blob = new Blob([answer], { type: mime });
+        const randomId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+        const path = userId + '/generated/' + randomId + '-' + fileName;
+        const { error: fileError } = await supabase.storage.from('vyro-ai-uploads').upload(path, blob, { upsert: false, contentType: mime });
+        if (fileError) notify('متن تولید شد، اما ذخیره فایل برای دانلود انجام نشد: ' + fileError.message);
+        else generatedFile = { type: 'generated-file', name: fileName, path, size: blob.size };
+      }
       const assistantRow = {
         role: 'assistant',
         text: answer,
         imageUrl: data?.imageUrl || null,
+        attachments: generatedFile ? [generatedFile] : [],
         created_at: new Date().toISOString()
       };
       setMessages(prev => [...prev, assistantRow]);
       const { error: saveError } = await supabase.from('vyro_ai_messages').insert({
         conversation_id: conversation.id, user_id: userId, role: 'assistant',
         content: answer || 'تصویر با موفقیت تولید شد.',
-        attachments: data?.imageUrl ? [{ type: 'generated-image', ephemeral: true }] : []
+        attachments: data?.imageUrl ? [{ type: 'generated-image', ephemeral: true }] : (generatedFile ? [generatedFile] : [])
       });
       if (saveError) notify('پاسخ نمایش داده شد، اما در تاریخچه ذخیره نشد: ' + saveError.message);
       const title = conversation.title === 'گفت‌وگوی جدید' ? visibleText.slice(0, 54) : conversation.title;
@@ -327,12 +344,20 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       setConversations(prev => prev.map(item => item.id === conversation.id ? { ...item, title, updated_at: new Date().toISOString() } : item));
       setAttachment(null);
       setImageMode(false);
+      setFileMode(false);
     } catch (error) {
       setMessages(prev => [...prev, { role: 'assistant', text: 'درخواست انجام نشد: ' + (error.message || 'خطای نامشخص') }]);
       notify(error.message || 'موتور هوش مصنوعی پاسخ نداد.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const downloadGeneratedFile = async (file) => {
+    if (!file?.path) return;
+    const { data, error } = await supabase.storage.from('vyro-ai-uploads').createSignedUrl(file.path, 90);
+    if (error || !data?.signedUrl) { notify('ساخت لینک دانلود انجام نشد: ' + (error?.message || 'خطای نامشخص')); return; }
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
   };
 
   const deleteConversation = async (item) => {
@@ -400,7 +425,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
         <div className="vyro-intel-message-meta"><b>{item.role === 'assistant' ? activeService.title : 'تو'}</b><small>{item.created_at ? displayDate(item.created_at) : ''}</small></div>
         {item.text && <p>{item.text}</p>}
         {item.imageUrl && <img className="vyro-intel-generated-image" src={item.imageUrl} alt="تصویر تولیدشده توسط Vyro AI"/>}
-        {item.attachments?.length > 0 && <small className="vyro-intel-attachment"><FileText size={13}/>{item.attachments[0].name || 'فایل پیوست'}</small>}
+        {item.attachments?.length > 0 && <div className="vyro-intel-attachment"><FileText size={13}/>{item.attachments[0].name || 'فایل پیوست'}{item.attachments[0].type === 'generated-file' && <button type="button" className="vyro-copy-answer" onClick={() => downloadGeneratedFile(item.attachments[0])}>دانلود فایل</button>}</div>}
         {item.role === 'assistant' && item.text && <button type="button" className="vyro-copy-answer" onClick={() => copyText(item, index)}>{copiedId === index ? <Check size={14}/> : <Copy size={14}/>} {copiedId === index ? 'کپی شد' : 'کپی پاسخ'}</button>}
       </article>) : <div className="vyro-intel-welcome"><span className="feature-icon"><activeService.icon size={24}/></span><b>{activeService.intro}</b><small>{activeService.subtitle}</small></div>}
       {loading && <div className="vyro-intel-thinking"><LoaderCircle size={17}/> در حال پردازش درخواست…</div>}
@@ -412,13 +437,14 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
     <form className="vyro-intel-compose" onSubmit={send}>
       {attachment && <div className="vyro-file-chip"><FileText size={14}/>{attachment.name}<button type="button" onClick={() => setAttachment(null)}><X size={14}/></button></div>}
       <div className="vyro-compose-row">
-        <button type="button" className={'vyro-compose-tool ' + (imageMode ? 'active' : '')} title="ساخت تصویر" disabled={service !== 'assistant'} onClick={() => setImageMode(v => !v)}><ImagePlus size={18}/></button>
-        <button type="button" className="vyro-compose-tool" title="پیوست فایل متنی یا کد" onClick={() => fileRef.current?.click()}><Paperclip size={18}/></button>
+        <button type="button" className={'vyro-compose-tool ' + (imageMode ? 'active' : '')} title="ساخت تصویر" disabled={service !== 'assistant'} onClick={() => { setImageMode(v => !v); setFileMode(false); }}><ImagePlus size={18}/></button>
+        <button type="button" className={'vyro-compose-tool ' + (fileMode ? 'active' : '')} title="ساخت فایل" disabled={service !== 'assistant'} onClick={() => { setFileMode(v => !v); setImageMode(false); }}><FileText size={18}/></button>
+        <button type="button" className="vyro-compose-tool" title="پیوست فایل" onClick={() => fileRef.current?.click()}><Paperclip size={18}/></button>
         <input ref={fileRef} type="file" hidden accept="*/*" onChange={e => attachFile(e.target.files?.[0])}/>
-        <textarea value={draft} rows={1} onChange={e => setDraft(e.target.value)} placeholder={imageMode ? 'توصیف تصویری که می‌خواهی بسازم…' : 'پیامت را بنویس…'} disabled={loading}/>
-        <button className="vyro-intel-send" type="submit" disabled={loading || (!draft.trim() && !attachment && !imageMode)}><Send size={17}/></button>
+        <textarea value={draft} rows={1} onChange={e => setDraft(e.target.value)} placeholder={imageMode ? 'توصیف تصویری که می‌خواهی بسازم…' : fileMode ? 'توضیح بده چه فایلی با چه محتوایی بسازم…' : 'پیامت را بنویس…'} disabled={loading}/>
+        <button className="vyro-intel-send" type="submit" disabled={loading || (!draft.trim() && !attachment && !imageMode && !fileMode)}><Send size={17}/></button>
       </div>
-      <small>{imageMode ? 'تولید تصویر با مدل FLUX انجام می‌شود.' : 'گفت‌وگو، فایل‌ها و تاریخچه در حساب وایرو ذخیره می‌شوند.'}</small>
+      <small>{imageMode ? 'تولید تصویر با مدل انتخاب‌شده انجام می‌شود.' : fileMode ? 'ساخت و ذخیره فایل‌های متنی مانند TXT، MD، JSON، CSV و کد.' : 'گفت‌وگو، فایل‌ها و تاریخچه در حساب وایرو ذخیره می‌شوند.'}</small>
     </form>
   </section>;
 }
