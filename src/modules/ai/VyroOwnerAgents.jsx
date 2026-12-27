@@ -24,6 +24,9 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
   const [messages, setMessages] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [tickets, setTickets] = useState([]);
+  const [operators, setOperators] = useState([]);
+  const [operatorUsername, setOperatorUsername] = useState('');
+  const [operatorPermissions, setOperatorPermissions] = useState({ support: true, live_kod: false, edit_sorc: false });
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [notice, setLocalNotice] = useState('');
@@ -32,6 +35,32 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
     setLocalNotice(message);
     onNotice?.(message);
   }, [onNotice]);
+
+  const loadOperators = useCallback(async () => {
+    if (!isOwner || agentKey !== 'ai_support') return;
+    const { data, error } = await supabase.from('vyro_agent_operators').select('user_id,permissions,created_at').order('created_at', { ascending: false });
+    if (error || !data?.length) { setOperators([]); return; }
+    const ids = data.map(row => row.user_id);
+    const { data: profiles } = await supabase.from('profiles').select('id,username,display_name').in('id', ids);
+    const names = new Map((profiles || []).map(row => [row.id, row]));
+    setOperators(data.map(row => ({ ...row, profile: names.get(row.user_id) || null })));
+  }, [isOwner, agentKey]);
+
+  const grantOperator = async () => {
+    if (!isOwner || !userId || !operatorUsername.trim()) return;
+    const { data: profile, error: profileError } = await supabase.from('profiles').select('id,username').eq('username', operatorUsername.trim().replace(/^@/, '')).maybeSingle();
+    if (profileError || !profile) { notify('کاربری با این نام کاربری پیدا نشد.'); return; }
+    const { error } = await supabase.from('vyro_agent_operators').upsert({ user_id: profile.id, granted_by: userId, permissions: operatorPermissions });
+    if (error) notify('ثبت مجوز انجام نشد: ' + error.message);
+    else { setOperatorUsername(''); await loadOperators(); notify('دسترسی کاربر تأیید شد.'); }
+  };
+
+  const revokeOperator = async (operatorId) => {
+    if (!isOwner) return;
+    const { error } = await supabase.from('vyro_agent_operators').delete().eq('user_id', operatorId);
+    if (error) notify('لغو دسترسی انجام نشد: ' + error.message);
+    else { await loadOperators(); notify('دسترسی کاربر لغو شد.'); }
+  };
 
   const loadTickets = useCallback(async () => {
     if (!userId || agentKey !== 'ai_support') return;
@@ -99,8 +128,9 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
     load();
     loadJobs();
     loadTickets();
+    loadOperators();
     return () => { live = false; };
-  }, [authorized, userId, agentKey, agent.title, loadJobs, loadTickets, notify]);
+  }, [authorized, userId, agentKey, agent.title, loadJobs, loadTickets, loadOperators, notify]);
 
   useEffect(() => {
     if (!authorized || agentKey !== 'ai_support') return;
@@ -259,6 +289,16 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
       <div className="vyro-intel-brand"><span className="feature-icon"><Icon size={22}/></span><div><h2>{agent.title}</h2><small>{agent.subtitle}</small></div></div>
       <span className="vyro-engine-status"><i/> کانال خصوصی مالک</span>
     </div>
+
+    {agentKey === 'ai_support' && isOwner && <div className="vyro-agent-jobs vyro-agent-operator-panel">
+      <div className="vyro-intel-subhead"><div><b>مدیریت دسترسی خصوصی</b><small>فقط مالک می‌تواند افراد مجاز را اضافه یا حذف کند.</small></div><button type="button" onClick={loadOperators}>به‌روزرسانی</button></div>
+      <input value={operatorUsername} onChange={event => setOperatorUsername(event.target.value)} placeholder="نام کاربری وایرو (بدون @)"/>
+      <div className="vyro-agent-operator-checks">
+        {['support','live_kod','edit_sorc'].map(key => <label key={key}><input type="checkbox" checked={!!operatorPermissions[key]} onChange={event => setOperatorPermissions(previous => ({ ...previous, [key]: event.target.checked }))}/>{key === 'support' ? 'AI Support' : key === 'live_kod' ? 'Live Kod' : 'Edit Sorce'}</label>)}
+      </div>
+      <button type="button" className="vyro-intel-primary" onClick={grantOperator}>تأیید دسترسی</button>
+      {operators.map(operator => <div className="vyro-agent-operator-row" key={operator.user_id}><span><b>@{operator.profile?.username || operator.user_id.slice(0, 8)}</b><small>{['support','live_kod','edit_sorc'].filter(key => operator.permissions?.[key]).join(' · ')}</small></span><button type="button" onClick={() => revokeOperator(operator.user_id)}>لغو دسترسی</button></div>)}
+    </div>}
 
     {agentKey === 'ai_support' && <div className="vyro-agent-jobs">
       <div className="vyro-intel-subhead"><div><b>تیکت‌های کاربران</b><small>مواردی که AI Support برای بررسی مالک ثبت کرده است.</small></div><button type="button" onClick={loadTickets}>به‌روزرسانی</button></div>
