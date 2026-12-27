@@ -313,9 +313,9 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       }
       let generatedFile = null;
       if (fileMode && answer) {
-        const extMatch = value.match(/\\.(txt|md|json|csv|html|css|js|ts|sql|xml|yaml|yml)\\b/i);
+        const extMatch = value.match(/\.(txt|md|json|csv|html|css|js|ts|sql|xml|yaml|yml)\b/i);
         const ext = extMatch?.[1]?.toLowerCase() || (/json/i.test(value) ? 'json' : /csv|excel|جدول/i.test(value) ? 'csv' : /html/i.test(value) ? 'html' : /کد|script/i.test(value) ? 'js' : 'md');
-        const requestedName = value.match(/(?:نام|filename|فایل)\\s*[:=]?\\s*([^\\s/\\\\]+\\.[a-z0-9]{1,8})/i)?.[1];
+        const requestedName = value.match(/(?:نام|filename|فایل)\s*[:=]?\s*([^\s/\\]+\.[a-z0-9]{1,8})/i)?.[1];
         const fileName = (requestedName || ('vyro-output-' + Date.now() + '.' + ext)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
         const mime = ({ json: 'application/json', csv: 'text/csv', html: 'text/html', css: 'text/css', js: 'text/javascript', ts: 'text/plain', sql: 'text/plain', xml: 'application/xml', yaml: 'text/yaml', yml: 'text/yaml', md: 'text/markdown', txt: 'text/plain' })[ext] || 'text/plain';
         const blob = new Blob([answer], { type: mime });
