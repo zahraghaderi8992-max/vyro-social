@@ -77,9 +77,9 @@ Deno.serve(async (req: Request) => {
     }
 
     const workerService = agentKey === "live_kod" ? "code" : "assistant";
-    const modelId = agentKey === "live_kod" ? "cf-llama-strong" : "cf-llama-fast";
+    const modelId = agentKey === "live_kod" ? "si-hybrid" : "cf-llama-fast";
     const ownerInstructions = agentKey === "live_kod"
-      ? "تو Live Kod هستی؛ فقط برای مالک وایرو گزارش فنی می‌نویسی. مخزن و وضعیت CI را فقط از داده‌های واقعاً دریافت‌شده تحلیل کن. هر مورد را با شماره، وضعیت انجام‌شدن، علت و اقدام بعدی بنویس. هیچ کدی را تغییر نده، commit نکن و ادعای رفع باگ بدون شواهد نکن. اگر تغییر سورس لازم است، پیشنهاد ساخت job برای Edit Sorce بده و صریحاً منتظر تأیید مالک بمان."
+      ? "تو Live Kod هستی؛ فقط برای مالک وایرو گزارش فنی می‌نویسی. مخزن و وضعیت CI را فقط از داده‌های واقعاً دریافت‌شده تحلیل کن. گزارش هفت روز اخیر را با شماره‌گذاری، وضعیت، علت و اقدام بعدی بنویس. هیچ کدی را تغییر نده، commit نکن و ادعای رفع باگ بدون شواهد نکن. در انتهای پاسخ دقیقاً یک بلوک [[VYRO_EDIT_TASKS]] و سپس یک آرایه JSON معتبر و سپس [[/VYRO_EDIT_TASKS]] قرار بده. هر عضو آرایه باید title و prompt و job_type داشته باشد؛ فقط تغییراتی را فهرست کن که واقعاً نیازمند تغییر سورس و Edit Sorce هستند. اگر موردی نیست آرایه خالی [] باشد. هیچ متن دیگری داخل بلوک ننویس. این وظایف تا تأیید صریح مالک اجرا نمی‌شوند."
       : "تو AI Support اختصاصی مالک وایرو هستی. پیام مالک را تحلیل کن، وضعیت سامانه را روشن و بی‌طرفانه توضیح بده، مواردی را که به Live Kod یا Edit Sorce مربوط است تشخیص بده. بدون تأیید صریح مالک هیچ job تغییردهنده‌ای را تأیید نکن. هیچ ادعای دسترسی یا اجرای انجام‌نشده نداشته باش.";
     const workerResponse = await fetch("https://vyro-ai-engine.vyro-social.workers.dev", {
       method: "POST",
@@ -103,7 +103,37 @@ Deno.serve(async (req: Request) => {
     if (!workerResponse.ok || workerBody?.error) {
       return json({ error: workerBody?.error || "عامل هوشمند فعلاً پاسخ نداد.", detail: workerBody?.code || null }, workerResponse.status || 502);
     }
-    return json({ answer: workerBody.answer || "پاسخی دریافت نشد.", model: workerBody.model, provider: workerBody.provider, quota: workerBody.quota });
+    let answer = String(workerBody.answer || "پاسخی دریافت نشد.");
+    const createdJobs: unknown[] = [];
+    const taskBlock = answer.match(/\\[\\[VYRO_EDIT_TASKS\\]\\]([\\s\\S]*?)\\[\\[\\/VYRO_EDIT_TASKS\\]\\]/);
+    if (agentKey === "live_kod" && isOwner && taskBlock) {
+      try {
+        const tasks = JSON.parse(taskBlock[1]);
+        if (Array.isArray(tasks)) {
+          for (const task of tasks.slice(0, 12)) {
+            const title = String(task?.title || "").trim().slice(0, 180);
+            const prompt = String(task?.prompt || "").trim().slice(0, 30000);
+            const jobType = ["bug_fix", "feature_change", "code_review", "support_escalation", "maintenance"].includes(task?.job_type)
+              ? task.job_type : "feature_change";
+            if (!title || !prompt) continue;
+            const jobResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs", {
+              method: "POST",
+              headers: { apikey: apiKey, Authorization: authorization, "Content-Type": "application/json", Prefer: "return=representation" },
+              body: JSON.stringify({
+                source_agent: "live_kod", target_agent: "edit_sorc", job_type: jobType,
+                title, prompt, status: "awaiting_owner_approval", requested_by: user.id,
+              }),
+            });
+            const jobData = await jobResponse.json().catch(() => null);
+            if (jobResponse.ok) createdJobs.push(Array.isArray(jobData) ? jobData[0] : jobData);
+          }
+        }
+      } catch (parseError) {
+        console.warn("Live Kod task block could not be parsed", parseError);
+      }
+      answer = answer.replace(taskBlock[0], "").trim();
+    }
+    return json({ answer, jobs: createdJobs, model: workerBody.model, provider: workerBody.provider, quota: workerBody.quota });
   } catch (error) {
     console.error("VYRO owner agent bridge failed", error);
     return json({ error: "ارتباط با عامل هوشمند برقرار نشد." }, 502);
