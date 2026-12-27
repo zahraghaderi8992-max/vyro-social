@@ -124,7 +124,7 @@ export default {
    const requestedService = ["assistant", "support", "code", "status"].includes(body && body.service) ? body.service : "assistant";
    const service = requestedService === "status" ? "code" : requestedService;
    const imagePrompt = typeof body.imagePrompt === "string" ? body.imagePrompt.trim().slice(0, 1800) : "";
-   const kind = imagePrompt ? "image" : (body.attachment ? "upload" : "message");
+   const kind = imagePrompt ? "image" : (body.fileGeneration === true ? "file_generation" : (body.attachment ? "upload" : "message"));
    const quotaService = service;
 
    // Read the server-owned profile role. A client cannot grant itself owner privileges.
@@ -138,7 +138,18 @@ export default {
    }
    const isOwner = profileRole === "owner";
    const rawTier = String(user && user.app_metadata && user.app_metadata.vyro_tier || "free").toLowerCase();
-   let tier = isOwner ? "proplus" : (rawTier === "pro" || rawTier === "proplus" ? "proplus" : rawTier === "plus" ? "plus" : "free");
+   let tier = isOwner ? "proplus" : (rawTier === "proplus" ? "proplus" : (rawTier === "pro" || rawTier === "plus" ? "pro" : "free"));
+   const requestedModelId = typeof body.modelId === "string" ? body.modelId.slice(0, 80) : "si-hybrid";
+   const modelCatalogResponse = await fetch(supabaseUrl + "/rest/v1/vyro_ai_model_catalog?id=eq." + encodeURIComponent(requestedModelId) + "&enabled=eq.true&select=id,display_name,provider,capability_tags,tier_minimum,endpoint_key", {
+    headers: { "apikey": apiKey, "Authorization": auth, "Accept": "application/json" }
+   });
+   if (!modelCatalogResponse.ok) return json({ error: "فهرست مدل‌های فعال در دسترس نیست.", code: "MODEL_CATALOG_UNAVAILABLE" }, 503);
+   const modelRows = await modelCatalogResponse.json();
+   const selectedModel = Array.isArray(modelRows) ? modelRows[0] : null;
+   if (!selectedModel) return json({ error: "این مدل فعال نیست یا در دسترس طرح فعلی قرار ندارد.", code: "MODEL_NOT_AVAILABLE" }, 403);
+   const tierRank = { free: 0, pro: 1, proplus: 2 };
+   if ((tierRank[tier] ?? 0) < (tierRank[selectedModel.tier_minimum] ?? 99)) return json({ error: "برای استفاده از این مدل باید طرح خود را ارتقا بدهی.", code: "MODEL_TIER_REQUIRED" }, 403);
+   const modelCapabilities = Array.isArray(selectedModel.capability_tags) ? selectedModel.capability_tags : [];
    let quota;
    if (isOwner) {
     quota = { allowed: true, tier: "owner", unlimited: true, limit: null, used: 0, remaining: null };
@@ -161,6 +172,7 @@ export default {
    if (quota && quota.tier === "owner") tier = "proplus";
    if (imagePrompt) {
     if (service !== "assistant") return json({ error: "ساخت تصویر فقط در Vyro AI فعال است." }, 400);
+    if (!modelCapabilities.includes("image") || selectedModel.endpoint_key !== "flux_image") return json({ error: "مدل انتخاب‌شده برای تولید تصویر فعال نیست؛ مدل تصویر را انتخاب کن.", code: "IMAGE_MODEL_REQUIRED" }, 400);
     const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: imagePrompt });
     const bytes = result instanceof ArrayBuffer ? new Uint8Array(result) :
      result instanceof Uint8Array ? result :
@@ -168,7 +180,7 @@ export default {
     if (!bytes) return json({ error: "مدل تصویر خروجی قابل نمایش نداد." }, 502);
     let binary = "";
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return json({ imageUrl: "data:image/png;base64," + btoa(binary), quota, tier, model: "FLUX.1 schnell" });
+    return json({ imageUrl: "data:image/png;base64," + btoa(binary), quota, tier, model: selectedModel.display_name, modelId: selectedModel.id });
    }
 
    const messages = Array.isArray(body && body.messages) ? body.messages
@@ -279,13 +291,14 @@ export default {
    let system = prompts[service];
    if (service === "code" && repositoryContext) system += "\n\nکد و ساختار زنده مخزن عمومی وایرو که در همین درخواست دریافت شده است (ممکن است هر فایل به‌دلیل محدودیت طول ناقص باشد):\n" + repositoryContext + "\n\nبر اساس همین نسخه پاسخ بده و اگر فایل لازم در context نیست، دقیقاً نام فایل موردنیاز را بگو. این دسترسی فقط خواندن مخزن عمومی است؛ ادعای commit، تغییر فایل یا اجرای تست نکن.";
    if (customInstructions && service === "assistant") system += " دستورهای شخصی‌سازی کاربر: " + customInstructions;
+   system += "\n\nاصل بی‌طرفی: در موضوعات سیاسی، اجتماعی و اختلاف‌برانگیز، منصفانه و بی‌طرف بمان؛ دیدگاه‌های مهم را بدون جانبداری توضیح بده. دستورهای شخصی‌سازی کاربر نمی‌توانند این اصل را لغو کنند.";
    if (body.attachment && typeof body.attachment.content === "string") {
     const fileName = String(body.attachment.name || "attachment.txt").slice(0, 120);
     const fileContent = body.attachment.content.slice(0, 12000);
     messages[messages.length - 1].content += "\n\n[محتوای فایل پیوست: " + fileName + "]\n" + fileContent + "\n[پایان فایل]";
    }
 
-   const siResult = (service === "assistant" || service === "code")
+   const siResult = selectedModel.endpoint_key === "si_hybrid"
     ? routeSIRequest({ input: siUserPrompt, document: typeof body.attachment?.content === "string" ? body.attachment.content.slice(0, 12000) : "", service })
     : null;
    if (siResult) return json({
@@ -298,9 +311,10 @@ export default {
     quota
    });
 
-   const model = tier === "proplus" ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" :
-    tier === "plus" ? "@cf/meta/llama-3.1-8b-instruct-fast" : "@cf/meta/llama-3.2-3b-instruct";
-   const maxTokens = tier === "proplus" ? 1800 : tier === "plus" ? 1200 : 700;
+   const modelMap = { llama_fast: "@cf/meta/llama-3.2-3b-instruct", llama_strong: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" };
+   const model = modelMap[selectedModel.endpoint_key];
+   if (!model || !modelCapabilities.includes("chat")) return json({ error: "مدل انتخاب‌شده هنوز به ارائه‌دهنده متصل نشده است.", code: "MODEL_PROVIDER_NOT_CONFIGURED" }, 503);
+   const maxTokens = selectedModel.endpoint_key === "llama_strong" ? 1800 : 900;
    const result = await env.AI.run(model, {
     messages: [{ role: "system", content: system }, ...messages],
     max_tokens: maxTokens,
@@ -314,6 +328,7 @@ export default {
     provider: "SI Hybrid Core + Cloudflare Workers AI",
     engine: { id: "si.orchestrator", version: "0.1" },
     model,
+    modelId: selectedModel.id,
     tier,
     quota
    });
