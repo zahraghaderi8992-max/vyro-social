@@ -6,7 +6,6 @@ import { normalizeVyroTier, getVyroTierLabel, getVyroTierLimits } from './servic
 const SERVICE_LIST = [
   { id: 'assistant', title: 'Vyro AI', subtitle: 'دستیار هوشمند عمومی وایرو', icon: Bot, intro: 'سلام! من دستیار وایرو هستم. چطور میتونم کمکتون کنم؟' },
   { id: 'support', title: 'Vyro Support', subtitle: 'پشتیبانی هوشمند و راهنمای امکانات وایرو', icon: ShieldCheck, intro: 'سلام! من پشتیبان هوشمند وایرو هستم. مشکلت در کدام بخشه؟' },
-  { id: 'code', title: 'Vyro Code Live', subtitle: 'حساب مستقل موتور کدنویسی زنده و تحلیل کد', icon: Code2, intro: 'سلام! من دستیار برنامه‌نویسی وایرو هستم. کد یا خطایت را بفرست.' },
 ];
 
 const PROJECT_SNAPSHOT = {
@@ -17,7 +16,9 @@ const PROJECT_SNAPSHOT = {
   platforms: ['Web', 'Android via Capacitor', 'Windows via Electron', 'iOS via Capacitor'],
   backend: 'Supabase',
   aiProvider: 'Cloudflare Workers AI',
-  aiServices: ['Vyro AI', 'Vyro Support', 'Vyro Code Live + Project Status'],
+  aiServices: ['Vyro AI', 'Vyro Support'],
+  ownerAgents: ['AI Support', 'Live Kod', 'Edit Sorce'],
+  codeWriteAccess: 'owner-approved isolated agent only',
   executionSandbox: 'not connected; generated code is not executed by the app',
   deploymentDetails: 'GitHub Actions and hosting status are not exposed to the in-app runtime and must not be guessed'
 };
@@ -35,7 +36,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
   const userId = session?.user?.id;
   const verifiedTier = String(session?.user?.app_metadata?.vyro_tier || 'free').toLowerCase();
   const tier = normalizeVyroTier(verifiedTier);
-  const [service, setService] = useState(initialService === 'status' ? 'code' : initialService);
+  const [service, setService] = useState(initialService === 'support' ? 'support' : 'assistant');
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -73,7 +74,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
     window.setTimeout(() => setLocalNotice(''), 4200);
   }, [onNotice]);
 
-  useEffect(() => { if (initialService) setService(initialService === 'status' ? 'code' : initialService); }, [initialService]);
+  useEffect(() => { if (initialService) setService(initialService === 'support' ? 'support' : 'assistant'); }, [initialService]);
 
   useEffect(() => {
     if (!initialPrompt || consumedInitialPromptRef.current === initialPrompt) return;
@@ -285,7 +286,7 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
       }
       if (data?.error) throw new Error(data.error);
       if (data?.quota) setQuota(data.quota);
-      if (data?.engine?.id || data?.model) setModel(data?.engine?.id || data.model);
+      if (data?.modelId || data?.engine?.id || data?.model) setModel(data?.modelId || data?.engine?.id || data.model);
       const answer = data?.answer || (data?.imageUrl ? 'تصویر ساخته شد.' : '');
       if (!answer && !data?.imageUrl) throw new Error('پاسخی از موتور دریافت نشد.');
       const assistantRow = {
@@ -393,10 +394,10 @@ export default function VyroIntelligence({ session, onNotice, initialService = '
         <button type="button" className={'vyro-compose-tool ' + (imageMode ? 'active' : '')} title="ساخت تصویر" disabled={service !== 'assistant'} onClick={() => setImageMode(v => !v)}><ImagePlus size={18}/></button>
         <button type="button" className="vyro-compose-tool" title="پیوست فایل متنی یا کد" onClick={() => fileRef.current?.click()}><Paperclip size={18}/></button>
         <input ref={fileRef} type="file" hidden accept="*/*" onChange={e => attachFile(e.target.files?.[0])}/>
-        <textarea value={draft} rows={1} onChange={e => setDraft(e.target.value)} placeholder={imageMode ? 'توصیف تصویری که می‌خواهی بسازم…' : service === 'code' ? 'کد، خطا، وضعیت پروژه یا درخواست برنامه‌نویسی را بنویس…' : 'پیامت را بنویس…'} disabled={loading}/>
+        <textarea value={draft} rows={1} onChange={e => setDraft(e.target.value)} placeholder={imageMode ? 'توصیف تصویری که می‌خواهی بسازم…' : 'پیامت را بنویس…'} disabled={loading}/>
         <button className="vyro-intel-send" type="submit" disabled={loading || (!draft.trim() && !attachment && !imageMode)}><Send size={17}/></button>
       </div>
-      <small>{imageMode ? 'تولید تصویر با مدل مستقل FLUX انجام می‌شود.' : service === 'code' ? 'یک گفت‌وگو برای کدنویسی، بررسی مخزن و گزارش وضعیت پروژه.' : 'فایل‌های متنی و کد با محدودیت حجم متناسب با طرح قابل پیوست‌اند.'}</small>
+      <small>{imageMode ? 'تولید تصویر با مدل FLUX انجام می‌شود.' : 'گفت‌وگو، فایل‌ها و تاریخچه در حساب وایرو ذخیره می‌شوند.'}</small>
     </form>
   </section>;
 }
