@@ -161,7 +161,7 @@ export default {
      path.startsWith("src/modules/") ||
      path === "src/refinements.css" ||
      (path.startsWith("cloudflare/") && path.endsWith(".js")) ||
-     (path.startsWith("supabase/functions/") && path.endsWith(".ts")) ||
+     ((path.startsWith("supabase/functions/vyro-ai/") || path.startsWith("supabase/functions/vyro-agent-bridge/")) && path.endsWith(".ts")) ||
      path.startsWith("docs/") || path.startsWith("tests/")
     );
     const blockedPath = path => (
