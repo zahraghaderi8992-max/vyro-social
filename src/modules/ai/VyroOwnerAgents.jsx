@@ -23,6 +23,7 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
   const [jobs, setJobs] = useState([]);
+  const [jobDecisions, setJobDecisions] = useState({});
   const [tickets, setTickets] = useState([]);
   const [operators, setOperators] = useState([]);
   const [operatorUsername, setOperatorUsername] = useState('');
@@ -267,8 +268,8 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
     else { await loadTickets(); notify('تیکت رد شد.'); }
   };
 
-  const decideJob = async (job, approved) => {
-    if (!isOwner || !userId) return;
+  const decideJob = async (job, approved, quiet = false) => {
+    if (!isOwner || !userId) return false;
     const nextStatus = approved ? 'approved' : 'rejected';
     const { data, error } = await supabase.from('vyro_agent_jobs').update({
       status: nextStatus,
@@ -277,7 +278,10 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
       updated_at: new Date().toISOString(),
     }).eq('id', job.id).eq('status', 'awaiting_owner_approval')
       .select('id,status,title,prompt,target_agent').maybeSingle();
-    if (error || !data) { notify('ثبت تصمیم مالک انجام نشد: ' + (error?.message || 'درخواست دیگر در انتظار تأیید نیست.')); return; }
+    if (error || !data) {
+      if (!quiet) notify('ثبت تصمیم مالک انجام نشد: ' + (error?.message || 'درخواست دیگر در انتظار تأیید نیست.'));
+      return false;
+    }
     setJobs(previous => previous.map(item => item.id === job.id ? { ...item, status: nextStatus, approved_by: approved ? userId : null, approved_at: approved ? new Date().toISOString() : null } : item));
     if (approved) {
       const targetAgent = job.target_agent || 'edit_sorc';
@@ -285,29 +289,66 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
         .eq('agent_key', targetAgent).order('updated_at', { ascending: false }).limit(1);
       let target = targetRows?.[0];
       if (!target) {
-        const { data: created } = await supabase.from('vyro_agent_conversations').insert({
+        const { data: created, error: createError } = await supabase.from('vyro_agent_conversations').insert({
           agent_key: targetAgent, created_by: userId, title: targetAgent === 'live_kod' ? 'Live Kod' : 'Edit Sorce'
         }).select('id').single();
+        if (createError) {
+          if (!quiet) notify('تصمیم ثبت شد، اما ساخت گفت‌وگوی مقصد انجام نشد: ' + createError.message);
+          return false;
+        }
         target = created;
       }
-      if (target?.id) {
-        await supabase.from('vyro_agent_messages').insert({
-          conversation_id: target.id,
-          agent_key: targetAgent,
-          sender_type: 'system',
-          content: 'درخواست زیر با تأیید صریح مالک به این بخش منتقل شد. هنوز هیچ تغییری روی مخزن انجام نشده است؛ عامل اجرایی باید درخواست را دریافت و اجرا کند.\n\n' + job.prompt,
-          metadata: { job_id: job.id, approved: true },
-        });
-        await supabase.from('vyro_agent_conversations').update({ updated_at: new Date().toISOString() }).eq('id', target.id);
+      if (!target?.id) {
+        if (!quiet) notify('تصمیم ثبت شد، اما گفت‌وگوی مقصد پیدا نشد.');
+        return false;
       }
-      if (targetAgent === 'live_kod' && target?.id) {
+      await supabase.from('vyro_agent_messages').insert({
+        conversation_id: target.id,
+        agent_key: targetAgent,
+        sender_type: 'system',
+        content: 'درخواست زیر با تأیید صریح مالک به این بخش منتقل شد. هنوز هیچ تغییری روی مخزن انجام نشده است؛ عامل اجرایی باید درخواست را دریافت و اجرا کند.\n\n' + job.prompt,
+        metadata: { job_id: job.id, approved: true },
+      });
+      await supabase.from('vyro_agent_conversations').update({ updated_at: new Date().toISOString() }).eq('id', target.id);
+      if (targetAgent === 'live_kod') {
         const { data: response } = await supabase.functions.invoke('vyro-agent-bridge', { body: { agentKey: 'live_kod', conversationId: target.id, message: job.prompt } });
         if (response?.answer) await supabase.from('vyro_agent_messages').insert({ conversation_id: target.id, agent_key: 'live_kod', sender_type: 'agent', content: response.answer, metadata: { job_id: job.id } });
-      } else if (targetAgent === 'edit_sorc' && target?.id) {
+      } else {
         await executeEditJob(job.id, target.id);
       }
-      notify(targetAgent === 'live_kod' ? 'تأیید ثبت شد و درخواست به Live Kod منتقل شد.' : 'تأیید ثبت شد و درخواست به Edit Sorce منتقل شد.');
-    } else notify('درخواست رد شد و به Edit Sorce منتقل نشد.');
+    }
+    if (!quiet) notify(approved ? 'تأیید ثبت شد و درخواست به بخش مقصد منتقل شد.' : 'درخواست رد شد و به Edit Sorce منتقل نشد.');
+    return true;
+  };
+
+  const submitJobDecisions = async () => {
+    if (!isOwner || agentKey !== 'live_kod' || loading) return;
+    const selected = pendingJobs.filter(job => jobDecisions[job.id]);
+    if (!selected.length) return;
+    setLoading(true);
+    const outcomes = [];
+    for (const job of selected) {
+      const approved = jobDecisions[job.id] === 'approved';
+      const success = await decideJob(job, approved, true);
+      if (success) outcomes.push({ job, approved });
+    }
+    if (outcomes.length && conversation?.id) {
+      const summary = outcomes.map((item, index) =>
+        (index + 1) + '. ' + item.job.title + ' — ' + (item.approved ? 'تأیید شد' : 'تأیید نشد')
+      ).join('\n');
+      const { data: summaryMessage, error: summaryError } = await supabase.from('vyro_agent_messages').insert({
+        conversation_id: conversation.id,
+        agent_key: 'live_kod',
+        sender_type: 'owner',
+        content: 'تصمیم مالک درباره گزارش Live Kod:\n' + summary,
+        metadata: { type: 'owner-report-decisions', decisions: outcomes.map(item => ({ job_id: item.job.id, decision: item.approved ? 'approved' : 'rejected' })) },
+      }).select('id,conversation_id,agent_key,sender_type,content,metadata,created_at').single();
+      if (!summaryError && summaryMessage) setMessages(previous => [...previous, summaryMessage]);
+    }
+    setJobDecisions({});
+    await loadJobs();
+    setLoading(false);
+    notify(outcomes.length ? 'تصمیم‌ها ثبت شدند؛ موارد تأییدشده به‌صورت خودکار منتقل شدند.' : 'هیچ تصمیمی ثبت نشد. دوباره وضعیت را بررسی کن.');
   };
 
   if (checking) return <div className="vyro-intel-empty">در حال بررسی مجوز دسترسی…</div>;
@@ -338,12 +379,19 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
     </div>}
 
     {['live_kod','edit_sorc'].includes(agentKey) && <div className="vyro-agent-jobs">
-      <div className="vyro-intel-subhead"><div><b>{agentKey === 'live_kod' ? 'درخواست‌های منتظر تصمیم مالک' : 'وظایف و Pull Requestها'}</b><small>{agentKey === 'live_kod' ? 'تغییر سورس فقط پس از تأیید مالک به Edit Sorce منتقل می‌شود.' : 'درخواست‌های تأییدشده و وضعیت اجرای آن‌ها.'}</small></div><button type="button" onClick={loadJobs}>به‌روزرسانی</button></div>
+      <div className="vyro-intel-subhead"><div><b>{agentKey === 'live_kod' ? 'گزارش‌ها و تصمیم‌های مالک' : 'وظایف و Pull Requestها'}</b><small>{agentKey === 'live_kod' ? 'برای هر مورد تیک یا ضربدر را انتخاب کن؛ با ارسال تصمیم‌ها، موارد تأییدشده خودکار به Edit Sorce منتقل می‌شوند.' : 'درخواست‌های تأییدشده و وضعیت اجرای آن‌ها.'}</small></div><button type="button" onClick={loadJobs}>به‌روزرسانی</button></div>
       {visibleJobs.length ? visibleJobs.map((job, index) => <article className="vyro-agent-job" key={job.id}>
         <b>{index + 1}. {job.title}</b><small>{dateLabel(job.created_at)} · {job.job_type} · {job.status}</small><p>{job.prompt}</p>
         {job.status === 'pr_created' && job.result?.pull_request_url && <a href={job.result.pull_request_url} target="_blank" rel="noreferrer">بازکردن Pull Request پیش‌نویس</a>}
-        {job.status === 'awaiting_owner_approval' ? (isOwner ? <div className="vyro-agent-job-actions"><button type="button" onClick={() => decideJob(job, true)}><Check size={15}/> تأیید و انتقال</button><button type="button" onClick={() => decideJob(job, false)}><X size={15}/> رد درخواست</button></div> : <small>در انتظار تصمیم مالک</small>) : null}
+        {job.status === 'awaiting_owner_approval' ? (isOwner ? <div className="vyro-agent-job-actions">
+          <button type="button" className={jobDecisions[job.id] === 'approved' ? 'selected' : ''} aria-pressed={jobDecisions[job.id] === 'approved'} onClick={() => setJobDecisions(previous => ({ ...previous, [job.id]: previous[job.id] === 'approved' ? undefined : 'approved' }))}><Check size={15}/> تأیید</button>
+          <button type="button" className={jobDecisions[job.id] === 'rejected' ? 'selected' : ''} aria-pressed={jobDecisions[job.id] === 'rejected'} onClick={() => setJobDecisions(previous => ({ ...previous, [job.id]: previous[job.id] === 'rejected' ? undefined : 'rejected' }))}><X size={15}/> رد</button>
+        </div> : <small>در انتظار تصمیم مالک</small>) : null}
       </article>) : <div className="vyro-intel-empty">در حال حاضر وظیفه‌ای برای نمایش وجود ندارد.</div>}
+      {agentKey === 'live_kod' && isOwner && pendingJobs.length > 0 && <div className="vyro-agent-job-submit">
+        <small>{Object.keys(jobDecisions).filter(id => jobDecisions[id]).length.toLocaleString('fa-IR')} تصمیم انتخاب شده</small>
+        <button type="button" onClick={submitJobDecisions} disabled={loading || !pendingJobs.some(job => jobDecisions[job.id])}>ارسال تصمیم‌ها</button>
+      </div>}
     </div>}
 
     <div className="vyro-intel-messages">
