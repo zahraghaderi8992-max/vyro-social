@@ -141,6 +141,7 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
   }, [authorized, agentKey, userId, loadTickets]);
 
   const pendingJobs = useMemo(() => jobs.filter(job => job.status === 'awaiting_owner_approval'), [jobs]);
+  const visibleJobs = useMemo(() => agentKey === 'live_kod' ? pendingJobs : jobs, [agentKey, pendingJobs, jobs]);
   const pendingTickets = useMemo(() => tickets.filter(ticket => ['received','under_review','waiting_owner'].includes(ticket.status)), [tickets]);
 
   const executeEditJob = async (jobId, targetConversationId) => {
@@ -336,12 +337,13 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
       </article>) : <div className="vyro-intel-empty">تیکت منتظر بررسی وجود ندارد.</div>}
     </div>}
 
-    {agentKey === 'live_kod' && <div className="vyro-agent-jobs">
-      <div className="vyro-intel-subhead"><div><b>درخواست‌های منتظر تصمیم مالک</b><small>فقط مالک می‌تواند تأیید یا رد کند.</small></div><button type="button" onClick={loadJobs}>به‌روزرسانی</button></div>
-      {pendingJobs.length ? pendingJobs.map((job, index) => <article className="vyro-agent-job" key={job.id}>
-        <b>{index + 1}. {job.title}</b><small>{dateLabel(job.created_at)} · {job.job_type}</small><p>{job.prompt}</p>
-        {isOwner ? <div className="vyro-agent-job-actions"><button type="button" onClick={() => decideJob(job, true)}><Check size={15}/> تأیید و انتقال</button><button type="button" onClick={() => decideJob(job, false)}><X size={15}/> رد درخواست</button></div> : <small>در انتظار تصمیم مالک</small>}
-      </article>) : <div className="vyro-intel-empty">در حال حاضر درخواست منتظر تأییدی وجود ندارد.</div>}
+    {['live_kod','edit_sorc'].includes(agentKey) && <div className="vyro-agent-jobs">
+      <div className="vyro-intel-subhead"><div><b>{agentKey === 'live_kod' ? 'درخواست‌های منتظر تصمیم مالک' : 'وظایف و Pull Requestها'}</b><small>{agentKey === 'live_kod' ? 'تغییر سورس فقط پس از تأیید مالک به Edit Sorce منتقل می‌شود.' : 'درخواست‌های تأییدشده و وضعیت اجرای آن‌ها.'}</small></div><button type="button" onClick={loadJobs}>به‌روزرسانی</button></div>
+      {visibleJobs.length ? visibleJobs.map((job, index) => <article className="vyro-agent-job" key={job.id}>
+        <b>{index + 1}. {job.title}</b><small>{dateLabel(job.created_at)} · {job.job_type} · {job.status}</small><p>{job.prompt}</p>
+        {job.status === 'pr_created' && job.result?.pull_request_url && <a href={job.result.pull_request_url} target="_blank" rel="noreferrer">بازکردن Pull Request پیش‌نویس</a>}
+        {job.status === 'awaiting_owner_approval' ? (isOwner ? <div className="vyro-agent-job-actions"><button type="button" onClick={() => decideJob(job, true)}><Check size={15}/> تأیید و انتقال</button><button type="button" onClick={() => decideJob(job, false)}><X size={15}/> رد درخواست</button></div> : <small>در انتظار تصمیم مالک</small>) : null}
+      </article>) : <div className="vyro-intel-empty">در حال حاضر وظیفه‌ای برای نمایش وجود ندارد.</div>}
     </div>}
 
     <div className="vyro-intel-messages">
