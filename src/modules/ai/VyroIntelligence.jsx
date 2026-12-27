@@ -5,7 +5,7 @@ import { normalizeVyroTier, getVyroTierLabel, getVyroTierLimits } from './servic
 
 const SERVICE_LIST = [
   { id: 'assistant', title: 'Vyro AI', subtitle: 'دستیار هوشمند عمومی وایرو', icon: Bot, intro: 'سلام! من دستیار وایرو هستم. چطور میتونم کمکتون کنم؟' },
-  { id: 'support', title: 'Vyro Support', subtitle: 'پشتیبانی هوشمند و راهنمای امکانات وایرو', icon: ShieldCheck, intro: 'سلام! من پشتیبان هوشمند وایرو هستم. مشکلت در کدام بخشه؟' },
+  { id: 'support', title: 'AI Support', subtitle: 'پشتیبانی هوشمند و راهنمای امکانات وایرو', icon: ShieldCheck, intro: 'سلام! من پشتیبان هوشمند وایرو هستم. مشکلت در کدام بخشه؟' },
 ];
 
 const PROJECT_SNAPSHOT = {
@@ -16,7 +16,7 @@ const PROJECT_SNAPSHOT = {
   platforms: ['Web', 'Android via Capacitor', 'Windows via Electron', 'iOS via Capacitor'],
   backend: 'Supabase',
   aiProvider: 'Cloudflare Workers AI',
-  aiServices: ['Vyro AI', 'Vyro Support'],
+  aiServices: ['Vyro AI', 'AI Support'],
   ownerAgents: ['AI Support', 'Live Kod', 'Edit Sorce'],
   codeWriteAccess: 'owner-approved isolated agent only',
   executionSandbox: 'not connected; generated code is not executed by the app',
