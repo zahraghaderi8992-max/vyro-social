@@ -76,6 +76,29 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    const historyResponse = await fetch(
+      supabaseUrl + "/rest/v1/vyro_agent_messages?conversation_id=eq." + encodeURIComponent(conversationId) +
+      "&agent_key=eq." + encodeURIComponent(agentKey) +
+      "&select=sender_type,content,created_at&order=created_at.desc&limit=16",
+      { headers: { apikey: apiKey, Authorization: authorization, Accept: "application/json" } },
+    );
+    const historyRows = historyResponse.ok ? await historyResponse.json() : [];
+    const orderedHistory = Array.isArray(historyRows) ? historyRows.slice().reverse() : [];
+    // The UI stores the current owner/operator message before invoking this function.
+    // Remove that final copy and append it exactly once below.
+    const lastHistory = orderedHistory[orderedHistory.length - 1];
+    if (lastHistory && ["owner", "operator"].includes(lastHistory.sender_type) && lastHistory.content === message) {
+      orderedHistory.pop();
+    }
+    const conversationMessages = orderedHistory
+      .filter((row: { sender_type?: string; content?: string }) => typeof row.content === "string")
+      .map((row: { sender_type?: string; content?: string }) => ({
+        role: row.sender_type === "agent" ? "assistant" : "user",
+        content: String(row.content).slice(0, 9000),
+      }))
+      .slice(-14);
+    conversationMessages.push({ role: "user", content: message.slice(0, 9000) });
+
     const workerService = agentKey === "live_kod" ? "code" : "assistant";
     const modelId = agentKey === "live_kod" ? "si-hybrid" : "cf-llama-fast";
     const ownerInstructions = agentKey === "live_kod"
@@ -87,7 +110,7 @@ Deno.serve(async (req: Request) => {
       body: JSON.stringify({
         service: workerService,
         modelId,
-        messages: [{ role: "user", content: message }],
+        messages: conversationMessages,
         preferences: { tone: "professional", language: "auto", custom_instructions: ownerInstructions, memory_enabled: false },
         projectSnapshot: {
           product: "VYRO",
