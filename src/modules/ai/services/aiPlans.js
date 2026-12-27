@@ -1,19 +1,48 @@
 export const VYRO_AI_PLAN_LIMITS = Object.freeze({
-  free: Object.freeze({ messages: { assistant: 25, support: 25, code: 8 }, images: 2, uploads: 5, maxFileBytes: 1024 * 1024 }),
-  plus: Object.freeze({ messages: { assistant: 120, support: 80, code: 60 }, images: 15, uploads: 30, maxFileBytes: 4 * 1024 * 1024 }),
-  proplus: Object.freeze({ messages: { assistant: 400, support: 250, code: 200 }, images: 60, uploads: 100, maxFileBytes: 8 * 1024 * 1024 }),
-  owner: Object.freeze({ messages: { assistant: Infinity, support: Infinity, code: Infinity }, images: Infinity, uploads: Infinity, maxFileBytes: 20 * 1024 * 1024 })
+  free: Object.freeze({
+    messages: Infinity,
+    generatedMedia: 5,
+    generatedFiles: 10,
+    uploads: 4,
+    maxFileBytes: Infinity,
+    windowHours: 24
+  }),
+  pro: Object.freeze({
+    messages: Infinity,
+    generatedMedia: 20,
+    generatedFiles: Infinity,
+    uploads: 10,
+    maxFileBytes: Infinity,
+    windowHours: 48
+  }),
+  proplus: Object.freeze({
+    messages: Infinity,
+    generatedMedia: 70,
+    generatedFiles: Infinity,
+    uploads: 50,
+    maxFileBytes: Infinity,
+    windowHours: 48
+  }),
+  owner: Object.freeze({
+    messages: Infinity,
+    generatedMedia: Infinity,
+    generatedFiles: Infinity,
+    uploads: Infinity,
+    maxFileBytes: Infinity,
+    windowHours: 0
+  })
 });
 
 export function normalizeVyroTier(value) {
   const tier = String(value || 'free').trim().toLowerCase();
   if (tier === 'owner') return 'owner';
-  if (tier === 'pro' || tier === 'proplus') return 'proplus';
-  return tier === 'plus' ? 'plus' : 'free';
+  if (tier === 'proplus' || tier === 'pro_plus') return 'proplus';
+  if (tier === 'pro' || tier === 'plus') return 'pro';
+  return 'free';
 }
 
 export function getVyroTierLabel(tier) {
-  return ({ owner: 'Owner · نامحدود', free: 'Free', plus: 'Plus', proplus: 'Pro Plus' })[normalizeVyroTier(tier)];
+  return ({ owner: 'Owner · نامحدود', free: 'Free', pro: 'Pro', proplus: 'Pro Plus' })[normalizeVyroTier(tier)];
 }
 
 export function getVyroTierLimits(tier) {
