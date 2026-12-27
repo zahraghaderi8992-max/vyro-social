@@ -143,6 +143,26 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
   const pendingJobs = useMemo(() => jobs.filter(job => job.status === 'awaiting_owner_approval'), [jobs]);
   const pendingTickets = useMemo(() => tickets.filter(ticket => ['received','under_review','waiting_owner'].includes(ticket.status)), [tickets]);
 
+  const executeEditJob = async (jobId, targetConversationId) => {
+    const { data, error } = await supabase.functions.invoke('vyro-agent-runner', { body: { jobId } });
+    const detail = error ? await error.context?.clone?.().json().catch(() => null) : null;
+    const content = error
+      ? 'اجرای خودکار متوقف شد: ' + (detail?.error || error.message || 'خطای نامشخص')
+      : (data?.answer || 'وظیفه به عامل اجرایی ارسال شد.');
+    const { data: resultMessage, error: saveError } = await supabase.from('vyro_agent_messages').insert({
+      conversation_id: targetConversationId,
+      agent_key: 'edit_sorc',
+      sender_type: 'agent',
+      content: content + (data?.result?.pull_request_url ? '\\n\\nPull Request: ' + data.result.pull_request_url : ''),
+      metadata: { job_id: jobId, job_status: data?.result ? 'pr_created' : (error ? 'failed' : 'running'), pr_url: data?.result?.pull_request_url || null },
+    }).select('id,conversation_id,agent_key,sender_type,content,metadata,created_at').single();
+    if (!saveError && conversation?.id === targetConversationId) setMessages(previous => [...previous, resultMessage]);
+    await loadJobs();
+    if (error) notify(detail?.error || error.message || 'اجرای Edit Sorce انجام نشد.');
+    else notify(data?.result?.pull_request_url ? 'Pull Request پیش‌نویس ساخته شد؛ منتظر CI و بررسی مالک است.' : (data?.answer || 'وظیفه ارسال شد.'));
+    return data;
+  };
+
   const send = async (event) => {
     event?.preventDefault?.();
     const message = draft.trim();
@@ -168,15 +188,19 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
         throw new Error(detail?.error || error.message || 'عامل پاسخ نداد');
       }
       if (data?.error) throw new Error(data.error);
-      const { data: agentMessage, error: agentSaveError } = await supabase.from('vyro_agent_messages').insert({
-        conversation_id: conversation.id,
-        agent_key: agentKey,
-        sender_type: 'agent',
-        content: data?.answer || 'درخواست دریافت شد.',
-        metadata: { model: data?.model || null, job_id: data?.job?.id || null, job_status: data?.job?.status || null },
-      }).select('id,conversation_id,agent_key,sender_type,content,metadata,created_at').single();
-      if (agentSaveError) throw agentSaveError;
-      setMessages(previous => [...previous, agentMessage]);
+      if (agentKey === 'edit_sorc' && data?.job?.status === 'approved' && data?.job?.id) {
+        await executeEditJob(data.job.id, conversation.id);
+      } else {
+        const { data: agentMessage, error: agentSaveError } = await supabase.from('vyro_agent_messages').insert({
+          conversation_id: conversation.id,
+          agent_key: agentKey,
+          sender_type: 'agent',
+          content: data?.answer || 'درخواست دریافت شد.',
+          metadata: { model: data?.model || null, job_id: data?.job?.id || null, job_status: data?.job?.status || null },
+        }).select('id,conversation_id,agent_key,sender_type,content,metadata,created_at').single();
+        if (agentSaveError) throw agentSaveError;
+        setMessages(previous => [...previous, agentMessage]);
+      }
       await supabase.from('vyro_agent_conversations').update({ updated_at: new Date().toISOString() }).eq('id', conversation.id);
       await loadJobs();
     } catch (error) {
@@ -226,6 +250,8 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
           conversation_id: target.id, agent_key: 'live_kod', sender_type: 'agent', content: response.answer,
           metadata: { job_id: job.id, ticket_id: ticket.id },
         });
+      } else if (targetAgent === 'edit_sorc') {
+        await executeEditJob(job.id, target.id);
       }
     }
     await loadTickets();
@@ -276,6 +302,8 @@ export default function VyroOwnerAgents({ session, agentKey, onNotice }) {
       if (targetAgent === 'live_kod' && target?.id) {
         const { data: response } = await supabase.functions.invoke('vyro-agent-bridge', { body: { agentKey: 'live_kod', conversationId: target.id, message: job.prompt } });
         if (response?.answer) await supabase.from('vyro_agent_messages').insert({ conversation_id: target.id, agent_key: 'live_kod', sender_type: 'agent', content: response.answer, metadata: { job_id: job.id } });
+      } else if (targetAgent === 'edit_sorc' && target?.id) {
+        await executeEditJob(job.id, target.id);
       }
       notify(targetAgent === 'live_kod' ? 'تأیید ثبت شد و درخواست به Live Kod منتقل شد.' : 'تأیید ثبت شد و درخواست به Edit Sorce منتقل شد.');
     } else notify('درخواست رد شد و به Edit Sorce منتقل نشد.');
