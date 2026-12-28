@@ -182,11 +182,21 @@ export default {
     if (!sourcePaths.length || mentioned.some(path => blockedPath(path))) {
      return json({ error: "این درخواست به فایل حساس یا خارج از محدوده امن می‌رسد و باید دستی بررسی شود.", code: "EDIT_SORC_SENSITIVE_CHANGE" }, 409);
     }
-    await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId), {
+    // Atomically claim the approved job so concurrent/replayed requests cannot
+    // create duplicate branches or draft PRs for the same owner approval.
+    const claimResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId) + "&target_agent=eq.edit_sorc&status=eq.approved&approved_by=eq." + encodeURIComponent(user.id), {
      method: "PATCH",
-     headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=minimal" },
+     headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=representation" },
      body: JSON.stringify({ status: "running", updated_at: new Date().toISOString() })
     });
+    if (!claimResponse.ok) {
+     console.error("Edit Sorce job claim failed", claimResponse.status);
+     return json({ error: "رزرو امن وظیفه برای اجرا انجام نشد؛ دوباره وضعیت آن را بررسی کن.", code: "EDIT_SORC_CLAIM_FAILED" }, 503);
+    }
+    const claimedRows = await claimResponse.json().catch(() => []);
+    if (!Array.isArray(claimedRows) || claimedRows.length !== 1) {
+     return json({ error: "این وظیفه قبلاً توسط یک اجرای دیگر رزرو شده یا دیگر در وضعیت تأییدشده نیست.", code: "EDIT_SORC_ALREADY_CLAIMED" }, 409);
+    }
     const sourceFiles = [];
     for (const path of sourcePaths) {
      const encodedPath = path.split("/").map(encodeURIComponent).join("/");
