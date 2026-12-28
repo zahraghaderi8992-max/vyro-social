@@ -31,7 +31,9 @@ This runbook prepares an isolated validation path for the SI, Vyro AI, AI Suppor
 
 1. Run `.github/workflows/validate-vyro.yml` on the feature branch.
 2. Require unit tests, Worker syntax validation, Deno type-checking, and Vite build to pass.
-3. Keep the Pages artifact as a short-lived preview artifact; do not publish it as production.
+3. For Android, set repository secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (publishable/anon key only, never `service_role`). Optional `GIPHY_API_KEY_ANDROID` controls GIF search.
+4. Run `.github/workflows/build-apk.yml` manually from the feature branch or let a relevant source change trigger it. It produces a debug APK and logs its byte size and SHA-256; it does not sign a release APK.
+5. Keep the Pages artifact as a short-lived preview artifact; do not publish it as production.
 
 ## Acceptance checks
 
@@ -48,7 +50,9 @@ This runbook prepares an isolated validation path for the SI, Vyro AI, AI Suppor
 - A paid Supabase development branch is intentionally out of scope until the user provisions separate SI and VYRO servers.
 - Production Edge Functions are older than the feature-branch source. They must not be updated during this development phase.
 - The Cloudflare Worker staging environment and its GitHub secret are not configured.
-- The current Supabase project has leaked-password protection disabled and seven missing foreign-key indexes affecting agent-suite tables. Review these when a dedicated staging/server environment is available.
+- The APK workflow's required GitHub Actions secrets cannot be inspected through repository source; confirm them in Settings → Secrets and variables → Actions before triggering the build.
+- Supabase read-only inspection on 2026-12-28 confirmed RLS is enabled on the agent conversations, messages, jobs, operators, AI preferences/model catalog, and support-ticket tables. This is not a substitute for cross-account policy tests.
+- Security advisor still reports leaked-password protection disabled. Performance advisor reports seven unindexed foreign keys, five RLS initplan notices, and multiple permissive-policy notices. Do not modify production to clear these notices.
 
 ## Stage 3 — five-agent acceptance
 
@@ -56,7 +60,9 @@ See `docs/VYRO_AGENT_ACCEPTANCE_MATRIX_FA.md` for the acceptance matrix. CI curr
 
 ## Stage 4 — Android package pipeline
 
-The Android workflow can build a debug APK from the feature branch and upload it as a short-lived artifact. It now reads the backend URL and publishable key from GitHub Actions secrets instead of hardcoding the production Worker URL. The workflow fails early when required backend secrets are missing. This is a build pipeline, not proof of a tested APK or a production release.
+The Android workflow can build a debug APK from the feature branch and upload it as a short-lived artifact. It now reads the backend URL and publishable key from GitHub Actions secrets instead of hardcoding the production Worker URL. The workflow fails early when required backend secrets are missing and reports APK size plus SHA-256 after a successful build. This is a build pipeline, not proof of a tested APK or a production release.
+
+The chat cache now uses a per-user local key and merges cached messages with the latest remote messages, reducing cross-account cache exposure and preserving locally cached history when synchronization is unavailable. Actual offline behavior still requires device testing.
 
 ## Rollout gate
 
