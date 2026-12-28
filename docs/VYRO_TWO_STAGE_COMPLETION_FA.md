@@ -43,7 +43,7 @@
 - این تغییرات فقط در شاخهٔ توسعه‌اند؛ هنوز روی Edge Functionهای production deploy نشده‌اند.
 
 ### کارهای باقی‌مانده
-1. اجرای CI پس از تغییرات CORS و رفع هر خطای احتمالی.
+1. اجرای CI پس از تغییرات CORS و کش محلی؛ نتیجهٔ نهایی باید روی آخرین commit ثبت شود.
 2. بررسی RLS و مجوزهای owner/operator با حساب‌های آزمایشی مجزا.
 3. بررسی ایندکس‌های کلید خارجی و تنظیمات محافظت رمز عبور فقط در محیط مجاز و جدا از production.
 4. اجرای workflow ساخت Android، دریافت APK و ثبت حجم و نتیجهٔ بیلد.
@@ -55,6 +55,7 @@
 ### موانع و محدودیت‌ها
 - workflow ساخت APK به secrets با نام‌های `VITE_SUPABASE_URL` و `VITE_SUPABASE_PUBLISHABLE_KEY` نیاز دارد. وجود این secrets از سورس قابل اثبات نیست.
 - workflow فعلی APK نسخهٔ debug می‌سازد و بعد از build اندازه و SHA-256 را ثبت می‌کند؛ APK امضاشدهٔ release هنوز آماده نشده است.
+- اجرای اولیهٔ APK در مرحلهٔ `npm ci` شکست خورد، چون مخزن فایل lock ندارد؛ workflow اصلاح شد تا از `npm install` استفاده کند. اجرای مجدد هنوز باید نتیجه بدهد.
 - هنوز artifact APK جدید و تست‌شده از این شاخه ثبت نشده است.
 - Edge Functionهای production از سورس این شاخه قدیمی‌ترند؛ deploy آن‌ها بدون اجازه ممنوع است.
 - هفت FK index و leaked-password protection باید در محیط مناسب بررسی شوند؛ migration روی production اجرا نشود.
