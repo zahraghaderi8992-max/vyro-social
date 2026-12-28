@@ -7,6 +7,7 @@ import AnonymousSupport from './shared/support/AnonymousSupport';
 const VyroIntelligence = lazy(() => import('./modules/ai'));
 const VyroOwnerAgents = lazy(() => import('./modules/ai/VyroOwnerAgents'));
 import { createChatRepository } from './modules/chat';
+import { readConversationCache, writeConversationCache, mergeConversationMessages } from './modules/chat/localChatCache';
 import { ChatCallOverlay, useChatCalls } from './modules/chat/ChatCalls';
 
 // UI scaffold stays hidden until explicitly enabled in the deployment environment.
@@ -100,6 +101,7 @@ export default function App(){
  const [notice,setNotice]=useState('');
  const [busy,setBusy]=useState(false);
  const [conversations,setConversations]=useState(seedConversations);
+ const [chatCacheLoadedFor,setChatCacheLoadedFor]=useState('');
  const [chatId,setChatIdState]=useState(null);
  const setChatId=(nextId)=>{
   setChatIdState(nextId);
@@ -321,7 +323,19 @@ export default function App(){
  useEffect(()=>{if(typeof navigator==='undefined'||!('mediaSession' in navigator))return;try{if(typeof MediaMetadata!=='undefined')navigator.mediaSession.metadata=new MediaMetadata({title:musicName||'موزیک وایرو',artist:musicArtist||'VYRO Muzio',album:'Muzio',artwork:musicCover?[{src:musicCover,sizes:'512x512',type:'image/jpeg'}]:[]});navigator.mediaSession.playbackState=musicIsPlaying?'playing':'paused';navigator.mediaSession.setActionHandler('play',()=>setMusicIsPlaying(true));navigator.mediaSession.setActionHandler('pause',()=>setMusicIsPlaying(false));navigator.mediaSession.setActionHandler('previoustrack',()=>playMusicQueue(-1));navigator.mediaSession.setActionHandler('nexttrack',()=>playMusicQueue(1));}catch{}return()=>{try{['play','pause','previoustrack','nexttrack'].forEach(action=>navigator.mediaSession.setActionHandler(action,null))}catch{}}},[musicName,musicArtist,musicCover,musicIsPlaying,musicQueue,musicQueueIndex]);
  useEffect(()=>{const audio=musicAudioRef.current;if(!audio)return;if(!musicUrl){audio.pause();return}if(musicIsPlaying){const playPromise=audio.play();if(playPromise?.catch)playPromise.catch(()=>setMusicIsPlaying(false))}else audio.pause()},[musicUrl,musicIsPlaying]);
  useEffect(()=>{if(musicUrl)setMusicIsPlaying(true)},[musicUrl]);
- useEffect(()=>{try{localStorage.setItem('vyro-conversations',JSON.stringify(conversations))}catch{}},[conversations]);
+ useEffect(()=>{
+  const userId=session?.user?.id;
+  if(!userId){setConversations([]);setChatCacheLoadedFor('');return}
+  let cached=[];
+  try{cached=readConversationCache(window.localStorage,userId)}catch{}
+  setConversations(cached);
+  setChatCacheLoadedFor(userId);
+ },[session?.user?.id]);
+ useEffect(()=>{
+  const userId=session?.user?.id;
+  if(!userId||chatCacheLoadedFor!==userId)return;
+  try{writeConversationCache(window.localStorage,userId,conversations)}catch{}
+ },[conversations,session?.user?.id,chatCacheLoadedFor]);
    useEffect(()=>{if(!chatId){setChatDraft('');return}try{setChatDraft(localStorage.getItem('vyro-chat-draft-'+chatId)||'')}catch{setChatDraft('')}},[chatId]);
  
  useEffect(()=>{const input=chatInputRef.current;if(!input)return;input.style.height='auto';input.style.height=Math.min(input.scrollHeight,140)+'px'},[chatDraft,chatId]);
@@ -777,7 +791,7 @@ export default function App(){
      const currentById=new Map(current.map(row=>[row.id,row]));
      const merged=mapped.map(row=>{
       const existing=currentById.get(row.id);
-      const baseMessages=chatIdRef.current===row.id&&existing?.messages?.length?existing.messages:(row.messages||[]);
+      const baseMessages=mergeConversationMessages(existing?.messages||[],row.messages||[]);
       const pending=queued.filter(item=>item.conversationId===row.id).map(item=>({
        id:'pending-'+item.clientMessageId,client_message_id:item.clientMessageId,sender_id:item.senderId,from:'me',
        text:item.content,file_url:'',file_path:'',message_type:item.messageType||'text',created_at:item.createdAt,
