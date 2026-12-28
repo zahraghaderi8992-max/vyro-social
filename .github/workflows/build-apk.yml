@@ -59,6 +59,12 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
+      - name: Report APK size and checksum
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
+          stat --printf='APK_SIZE_BYTES=%s\n' "$APK_PATH"
+          sha256sum "$APK_PATH"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
