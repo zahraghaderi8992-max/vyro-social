@@ -197,12 +197,21 @@ export default {
     if (!Array.isArray(claimedRows) || claimedRows.length !== 1) {
      return json({ error: "این وظیفه قبلاً توسط یک اجرای دیگر رزرو شده یا دیگر در وضعیت تأییدشده نیست.", code: "EDIT_SORC_ALREADY_CLAIMED" }, 409);
     }
+    const failJob = async (code, detail) => {
+     const failureResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId) + "&status=eq.running", {
+      method: "PATCH",
+      headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=minimal" },
+      body: JSON.stringify({ status: "failed", result: { error_code: code, detail: String(detail || "").slice(0, 500) }, updated_at: new Date().toISOString() })
+     });
+     if (!failureResponse.ok) console.error("Edit Sorce failure status update failed", code, failureResponse.status);
+    };
+    try {
     const sourceFiles = [];
     for (const path of sourcePaths) {
      const encodedPath = path.split("/").map(encodeURIComponent).join("/");
      const response = await fetch(githubRoot + "/contents/" + encodedPath + "?ref=main", { headers: ghHeaders });
      if (response.status === 404) { sourceFiles.push({ path, sha: null, content: "" }); continue; }
-     if (!response.ok) return json({ error: "خواندن فایل از GitHub انجام نشد: " + path, code: "EDIT_SORC_SOURCE_READ_FAILED" }, 502);
+     if (!response.ok) { await failJob("EDIT_SORC_SOURCE_READ_FAILED", path + " (HTTP " + response.status + ")"); return json({ error: "خواندن فایل از GitHub انجام نشد: " + path, code: "EDIT_SORC_SOURCE_READ_FAILED" }, 502); }
      const item = await response.json();
      const raw = Uint8Array.from(atob(String(item.content || "").replace(/\s/g, "")), c => c.charCodeAt(0));
      sourceFiles.push({ path, sha: item.sha, content: new TextDecoder().decode(raw).slice(0, 26000) });
@@ -217,23 +226,17 @@ export default {
     const rawAnswer = String(aiResult && (aiResult.response || aiResult.choices?.[0]?.message?.content) || "");
     const jsonStart = rawAnswer.indexOf("{");
     const jsonEnd = rawAnswer.lastIndexOf("}");
-    if (jsonStart < 0 || jsonEnd <= jsonStart) return json({ error: "مدل خروجی ساختاریافته معتبر تولید نکرد.", code: "EDIT_SORC_BAD_MODEL_OUTPUT" }, 502);
+    if (jsonStart < 0 || jsonEnd <= jsonStart) { await failJob("EDIT_SORC_BAD_MODEL_OUTPUT", "Model response did not contain a JSON object."); return json({ error: "مدل خروجی ساختاریافته معتبر تولید نکرد.", code: "EDIT_SORC_BAD_MODEL_OUTPUT" }, 502); }
     let patch;
     try { patch = JSON.parse(rawAnswer.slice(jsonStart, jsonEnd + 1)); }
-    catch { return json({ error: "خواندن خروجی تغییرات مدل ناموفق بود.", code: "EDIT_SORC_BAD_MODEL_JSON" }, 502); }
+    catch (error) { await failJob("EDIT_SORC_BAD_MODEL_JSON", error?.message); return json({ error: "خواندن خروجی تغییرات مدل ناموفق بود.", code: "EDIT_SORC_BAD_MODEL_JSON" }, 502); }
     const sourceSet = new Set(sourcePaths);
     const changes = Array.isArray(patch.files) ? patch.files.slice(0, 6) : [];
     const safeChanges = changes.filter(file => file && typeof file.path === "string" && typeof file.content === "string" &&
      sourceSet.has(file.path) && allowedPath(file.path) && !blockedPath(file.path) && file.content.length <= 80000);
-    if (!safeChanges.length) {
-     await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId), {
-      method: "PATCH", headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "failed", result: { reason: "No safe file changes generated." }, updated_at: new Date().toISOString() })
-     });
-     return json({ error: "برای این درخواست تغییر امن و قابل اعمالی تولید نشد.", code: "EDIT_SORC_NO_SAFE_PATCH" }, 422);
-    }
+    if (!safeChanges.length) { await failJob("EDIT_SORC_NO_SAFE_PATCH", "No safe file changes generated."); return json({ error: "برای این درخواست تغییر امن و قابل اعمالی تولید نشد.", code: "EDIT_SORC_NO_SAFE_PATCH" }, 422); }
     const refResponse = await fetch(githubRoot + "/git/ref/heads/main", { headers: ghHeaders });
-    if (!refResponse.ok) return json({ error: "شاخه اصلی GitHub خوانده نشد.", code: "EDIT_SORC_BRANCH_READ_FAILED" }, 502);
+    if (!refResponse.ok) { await failJob("EDIT_SORC_BRANCH_READ_FAILED", "HTTP " + refResponse.status); return json({ error: "شاخه اصلی GitHub خوانده نشد.", code: "EDIT_SORC_BRANCH_READ_FAILED" }, 502); }
     const refData = await refResponse.json();
     const branchName = "ai/edit-sorc-" + job.id.replace(/-/g, "").slice(0, 10);
     const branchResponse = await fetch(githubRoot + "/git/refs", {
@@ -241,7 +244,7 @@ export default {
      headers: { ...ghHeaders, "Content-Type": "application/json" },
      body: JSON.stringify({ ref: "refs/heads/" + branchName, sha: refData.object.sha })
     });
-    if (!branchResponse.ok) return json({ error: "ساخت شاخه ایزوله انجام نشد.", code: "EDIT_SORC_BRANCH_CREATE_FAILED" }, 502);
+    if (!branchResponse.ok) { await failJob("EDIT_SORC_BRANCH_CREATE_FAILED", "HTTP " + branchResponse.status); return json({ error: "ساخت شاخه ایزوله انجام نشد.", code: "EDIT_SORC_BRANCH_CREATE_FAILED" }, 502); }
     const encodeBase64 = value => {
      const bytes = new TextEncoder().encode(value);
      let binary = "";
@@ -262,7 +265,7 @@ export default {
        ...(source?.sha ? { sha: source.sha } : {})
       })
      });
-     if (!writeResponse.ok) return json({ error: "ثبت تغییر در شاخه ایزوله انجام نشد: " + file.path, code: "EDIT_SORC_FILE_WRITE_FAILED" }, 502);
+     if (!writeResponse.ok) { await failJob("EDIT_SORC_FILE_WRITE_FAILED", file.path + " (HTTP " + writeResponse.status + ")"); return json({ error: "ثبت تغییر در شاخه ایزوله انجام نشد: " + file.path, code: "EDIT_SORC_FILE_WRITE_FAILED" }, 502); }
      writtenFiles.push(file.path);
     }
     const prResponse = await fetch(githubRoot + "/pulls", {
@@ -279,7 +282,7 @@ export default {
      })
     });
     const prData = await prResponse.json().catch(() => ({}));
-    if (!prResponse.ok) return json({ error: "ساخت Pull Request انجام نشد.", code: "EDIT_SORC_PR_CREATE_FAILED" }, 502);
+    if (!prResponse.ok) { await failJob("EDIT_SORC_PR_CREATE_FAILED", "HTTP " + prResponse.status); return json({ error: "ساخت Pull Request انجام نشد.", code: "EDIT_SORC_PR_CREATE_FAILED" }, 502); }
     const result = { summary: String(patch.summary || ""), branch: branchName, files: writtenFiles, pull_request_url: prData.html_url, ci_status: "pending", production_changed: false };
     await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId), {
      method: "PATCH",
@@ -287,6 +290,11 @@ export default {
      body: JSON.stringify({ status: "pr_created", result, updated_at: new Date().toISOString() })
     });
     return json({ answer: "تغییرات در شاخه ایزوله ساخته شد و Pull Request پیش‌نویس ایجاد شد. هیچ تغییری روی main یا محیط اصلی اعمال نشده است.", jobId, result });
+    } catch (error) {
+     await failJob("EDIT_SORC_EXECUTION_FAILED", error?.message || error);
+     console.error("Edit Sorce execution failed", jobId, error);
+     return json({ error: "اجرای Edit Sorce با خطای غیرمنتظره متوقف شد؛ وضعیت وظیفه به failed تغییر کرد.", code: "EDIT_SORC_EXECUTION_FAILED" }, 502);
+    }
    }
 
    const rawTier = String(user && user.app_metadata && user.app_metadata.vyro_tier || "free").toLowerCase();
