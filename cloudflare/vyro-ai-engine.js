@@ -1,4 +1,5 @@
 import { routeSIRequest, SI_HYBRID_SYSTEM_PROMPT } from "./si-core.js";
+import { canUseVyroModelTier } from "./vyro-ai-policy.js";
 
 export default {
  async fetch(request, env) {
@@ -288,8 +289,7 @@ export default {
    const modelRows = await modelCatalogResponse.json();
    const selectedModel = Array.isArray(modelRows) ? modelRows[0] : null;
    if (!selectedModel) return json({ error: "این مدل فعال نیست یا در دسترس طرح فعلی قرار ندارد.", code: "MODEL_NOT_AVAILABLE" }, 403);
-   const tierRank = { free: 0, pro: 1, proplus: 2, owner: 3 };
-   if ((tierRank[tier] ?? 0) < (tierRank[selectedModel.tier_minimum] ?? 99)) return json({ error: "برای استفاده از این مدل باید طرح خود را ارتقا بدهی.", code: "MODEL_TIER_REQUIRED" }, 403);
+   if (!canUseVyroModelTier(tier, selectedModel.tier_minimum)) return json({ error: "برای استفاده از این مدل باید طرح خود را ارتقا بدهی.", code: "MODEL_TIER_REQUIRED" }, 403);
    const modelCapabilities = Array.isArray(selectedModel.capability_tags) ? selectedModel.capability_tags : [];
    let quota;
    if (isOwner) {
