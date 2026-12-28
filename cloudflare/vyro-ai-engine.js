@@ -198,12 +198,16 @@ export default {
      return json({ error: "این وظیفه قبلاً توسط یک اجرای دیگر رزرو شده یا دیگر در وضعیت تأییدشده نیست.", code: "EDIT_SORC_ALREADY_CLAIMED" }, 409);
     }
     const failJob = async (code, detail) => {
-     const failureResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId) + "&status=eq.running", {
-      method: "PATCH",
-      headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=minimal" },
-      body: JSON.stringify({ status: "failed", result: { error_code: code, detail: String(detail || "").slice(0, 500) }, updated_at: new Date().toISOString() })
-     });
-     if (!failureResponse.ok) console.error("Edit Sorce failure status update failed", code, failureResponse.status);
+     try {
+      const failureResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId) + "&status=eq.running", {
+       method: "PATCH",
+       headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=minimal" },
+       body: JSON.stringify({ status: "failed", result: { error_code: code, detail: String(detail || "").slice(0, 500) }, updated_at: new Date().toISOString() })
+      });
+      if (!failureResponse.ok) console.error("Edit Sorce failure status update failed", code, failureResponse.status);
+     } catch (statusError) {
+      console.error("Edit Sorce failure status update threw", code, statusError);
+     }
     };
     try {
     const sourceFiles = [];
