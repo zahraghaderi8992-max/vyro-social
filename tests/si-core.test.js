@@ -70,3 +70,31 @@ test('unsupported, empty and oversized requests fall through to the language mod
   assert.equal(routeSIRequest({ input: 'لطفاً توضیح بده' }), null);
   assert.equal(routeSIRequest({ input: 'x'.repeat(1801) }), null);
 });
+
+
+test('arithmetic engine supports modulo and right-associative powers', () => {
+  assert.match(routeSIRequest({ input: '=17%5' }).answer, /= 2$/);
+  assert.match(routeSIRequest({ input: '=2^3^2' }).answer, /= 512$/);
+});
+
+test('arithmetic engine rejects trailing tokens instead of partially evaluating', () => {
+  const result = routeSIRequest({ input: '=2+3abc' });
+  assert.equal(result.engineId, 'si.specialist.error');
+  assert.match(result.answer, /قابل تشخیص نیست/);
+});
+
+test('algebra engine handles repeated roots and rejects unsupported cubic terms', () => {
+  assert.match(routeSIRequest({ input: 'x^2-2x+1=0' }).answer, /جواب تکراری/);
+  const cubic = routeSIRequest({ input: 'x^3+1=0' });
+  assert.equal(cubic.engineId, 'si.specialist.error');
+});
+
+test('static code check ignores delimiters inside strings and comments', () => {
+  const source = 'const text = "}"; // ]\nfunction f() { return [1]; }';
+  assert.match(routeSIRequest({ input: '/code-check ' + source }).answer, /مورد آشکاری پیدا نشد/);
+});
+
+test('document retrieval reports missing document instead of fabricating results', () => {
+  const result = routeSIRequest({ input: '/doc کلیدواژه' });
+  assert.equal(result, null);
+});
