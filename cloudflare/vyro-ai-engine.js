@@ -1,5 +1,6 @@
 import { routeSIRequest, SI_HYBRID_SYSTEM_PROMPT } from "./si-core.js";
 import { canUseVyroModelTier } from "./vyro-ai-policy.js";
+import { canRunEditSorceJob, hasSingleClaimedJob, createEditSorceFailurePatch } from "./vyro-agent-policy.js";
 
 export default {
  async fetch(request, env) {
@@ -148,7 +149,7 @@ export default {
     });
     const jobRows = jobResponse.ok ? await jobResponse.json() : [];
     const job = Array.isArray(jobRows) ? jobRows[0] : null;
-    if (!job || job.target_agent !== "edit_sorc" || job.status !== "approved" || job.approved_by !== user.id) {
+    if (!canRunEditSorceJob(job, user.id)) {
      return json({ error: "وظیفه وجود ندارد یا هنوز با تأیید مالک آماده اجرا نشده است.", code: "EDIT_SORC_APPROVAL_REQUIRED" }, 403);
     }
     const githubRoot = "https://api.github.com/repos/zahraghaderi8992-max/vyro-social";
@@ -194,15 +195,17 @@ export default {
      return json({ error: "رزرو امن وظیفه برای اجرا انجام نشد؛ دوباره وضعیت آن را بررسی کن.", code: "EDIT_SORC_CLAIM_FAILED" }, 503);
     }
     const claimedRows = await claimResponse.json().catch(() => []);
-    if (!Array.isArray(claimedRows) || claimedRows.length !== 1) {
+    if (!hasSingleClaimedJob(claimedRows)) {
      return json({ error: "این وظیفه قبلاً توسط یک اجرای دیگر رزرو شده یا دیگر در وضعیت تأییدشده نیست.", code: "EDIT_SORC_ALREADY_CLAIMED" }, 409);
     }
     const failJob = async (code, detail) => {
+     const failurePatch = createEditSorceFailurePatch("running", code, detail);
+     if (!failurePatch) return;
      try {
       const failureResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId) + "&status=eq.running", {
        method: "PATCH",
        headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=minimal" },
-       body: JSON.stringify({ status: "failed", result: { error_code: code, detail: String(detail || "").slice(0, 500) }, updated_at: new Date().toISOString() })
+       body: JSON.stringify(failurePatch)
       });
       if (!failureResponse.ok) console.error("Edit Sorce failure status update failed", code, failureResponse.status);
      } catch (statusError) {
