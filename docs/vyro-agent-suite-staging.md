@@ -4,7 +4,7 @@ This runbook prepares an isolated validation path for the SI, Vyro AI, AI Suppor
 
 ## Safety boundary
 
-- Keep validation on `feature/vyro-si-agent-suite` and an isolated Supabase development branch.
+- Keep validation on `feature/vyro-si-agent-suite` using current infrastructure and isolated test identities/data. Do not create a paid Supabase development branch at this stage.
 - Do not merge PR #26, deploy the Cloudflare Worker to production, or replace production Edge Functions as part of staging.
 - Do not copy production user data into staging. Supabase development branches start without production data.
 - Never put service-role keys, GitHub tokens, model-provider keys, or other secrets in Git, CI artifacts, browser code, or chat messages.
@@ -13,14 +13,11 @@ This runbook prepares an isolated validation path for the SI, Vyro AI, AI Suppor
 
 ### Supabase
 
-1. Create a Supabase development branch named `vyro-agent-suite-staging` from the active project.
-2. Wait until the branch database is healthy.
-3. Confirm that all agent-suite migrations are present on that branch.
-4. Deploy only `vyro-agent-bridge` and `vyro-agent-runner` to the staging branch.
-5. Keep JWT verification enabled on both functions.
-6. Configure only the staging project's required function secrets. Use the dashboard secret manager; never commit values.
-7. Run the security, performance, and health issue checks after migrations and function deployment.
-8. Verify RLS and role boundaries with isolated owner, approved-operator, and ordinary-user test accounts.
+1. Do not create a paid development branch for this iteration.
+2. Use the current connected project only for read-only inspection; do not deploy functions or apply schema changes to production.
+3. Keep function deployment and database migrations deferred until a separate server/staging environment is available.
+4. When staging is later provisioned, deploy only `vyro-agent-bridge` and `vyro-agent-runner`, keep JWT verification enabled, and configure secrets in the dashboard secret manager.
+5. Verify RLS and role boundaries with isolated owner, approved-operator, and ordinary-user test accounts.
 
 ### Cloudflare Worker
 
@@ -48,10 +45,18 @@ This runbook prepares an isolated validation path for the SI, Vyro AI, AI Suppor
 
 ## Current staging blockers
 
-- The Supabase development branch requires a cost confirmation. The current quote is USD 0.01344 per hour while the branch exists.
-- Production Edge Functions are older than the feature-branch source. Do not update them until staging is available and validated.
+- A paid Supabase development branch is intentionally out of scope until the user provisions separate SI and VYRO servers.
+- Production Edge Functions are older than the feature-branch source. They must not be updated during this development phase.
 - The Cloudflare Worker staging environment and its GitHub secret are not configured.
-- The current Supabase project has leaked-password protection disabled and seven missing foreign-key indexes affecting agent-suite tables. Review and resolve these on staging before any production rollout.
+- The current Supabase project has leaked-password protection disabled and seven missing foreign-key indexes affecting agent-suite tables. Review these when a dedicated staging/server environment is available.
+
+## Stage 3 — five-agent acceptance
+
+See `docs/VYRO_AGENT_ACCEPTANCE_MATRIX_FA.md` for the acceptance matrix. CI currently verifies unit tests, Worker syntax, Deno types, and web build. Live two-account, ticket, GitHub Draft PR, and concurrent-user integration checks remain pending until isolated test credentials and a separate environment exist.
+
+## Stage 4 — Android package pipeline
+
+The Android workflow can build a debug APK from the feature branch and upload it as a short-lived artifact. It now reads the backend URL and publishable key from GitHub Actions secrets instead of hardcoding the production Worker URL. The workflow fails early when required backend secrets are missing. This is a build pipeline, not proof of a tested APK or a production release.
 
 ## Rollout gate
 
