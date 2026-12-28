@@ -1,4 +1,6 @@
 import { routeSIRequest, SI_HYBRID_SYSTEM_PROMPT } from "./si-core.js";
+import { canUseVyroModelTier } from "./vyro-ai-policy.js";
+import { canRunEditSorceJob, hasSingleClaimedJob, createEditSorceFailurePatch } from "./vyro-agent-policy.js";
 
 export default {
  async fetch(request, env) {
@@ -121,10 +123,10 @@ export default {
    if (!verify.ok) return json({ error: "نشست ورود معتبر نیست؛ دوباره وارد حساب وایرو شو." }, 401);
    const user = await verify.json();
    const body = await request.json();
-   const requestedService = ["assistant", "support", "code", "status"].includes(body && body.service) ? body.service : "assistant";
+   const requestedService = ["assistant", "support", "code", "status", "edit_sorc"].includes(body && body.service) ? body.service : "assistant";
    const service = requestedService === "status" ? "code" : requestedService;
    const imagePrompt = typeof body.imagePrompt === "string" ? body.imagePrompt.trim().slice(0, 1800) : "";
-   const kind = imagePrompt ? "image" : (body.attachment ? "upload" : "message");
+   const kind = imagePrompt ? "image" : (body.fileGeneration === true ? "file_generation" : (body.attachment ? "upload" : "message"));
    const quotaService = service;
 
    // Read the server-owned profile role. A client cannot grant itself owner privileges.
@@ -137,8 +139,183 @@ export default {
     if (Array.isArray(profileRows) && profileRows[0] && typeof profileRows[0].role === "string") profileRole = profileRows[0].role;
    }
    const isOwner = profileRole === "owner";
+
+   if (service === "edit_sorc") {
+    if (!isOwner) return json({ error: "اجرای Edit Sorce فقط با مجوز مستقیم مالک انجام می‌شود." }, 403);
+    const jobId = typeof body.jobId === "string" ? body.jobId : "";
+    if (!jobId || !env.GITHUB_TOKEN) return json({ error: !jobId ? "شناسه وظیفه ارسال نشده است." : "توکن GitHub برای عامل اجرایی تنظیم نشده است.", code: "EDIT_SORC_NOT_CONFIGURED" }, 503);
+    const jobResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId) + "&select=id,title,prompt,status,target_agent,approved_by,source_agent", {
+     headers: { "apikey": apiKey, "Authorization": auth, "Accept": "application/json" }
+    });
+    const jobRows = jobResponse.ok ? await jobResponse.json() : [];
+    const job = Array.isArray(jobRows) ? jobRows[0] : null;
+    if (!canRunEditSorceJob(job, user.id)) {
+     return json({ error: "وظیفه وجود ندارد یا هنوز با تأیید مالک آماده اجرا نشده است.", code: "EDIT_SORC_APPROVAL_REQUIRED" }, 403);
+    }
+    const githubRoot = "https://api.github.com/repos/zahraghaderi8992-max/vyro-social";
+    const ghHeaders = {
+     "Accept": "application/vnd.github+json",
+     "Authorization": "Bearer " + env.GITHUB_TOKEN,
+     "X-GitHub-Api-Version": "2022-11-28",
+     "User-Agent": "VYRO-Edit-Sorce-Agent"
+    };
+    const allowedPath = path => (
+     path.startsWith("src/modules/") ||
+     path === "src/refinements.css" ||
+     (path.startsWith("cloudflare/") && path.endsWith(".js")) ||
+     ((path.startsWith("supabase/functions/vyro-ai/") || path.startsWith("supabase/functions/vyro-agent-bridge/")) && path.endsWith(".ts")) ||
+     path.startsWith("docs/") || path.startsWith("tests/")
+    );
+    const blockedPath = path => (
+     path.startsWith(".github/") || path.startsWith("supabase/migrations/") ||
+     path === "package.json" || path === "package-lock.json" ||
+     path.includes("/auth/") || /billing|payment|secret|credential|wrangler\.toml/i.test(path)
+    );
+    const mentioned = [...job.prompt.matchAll(/(?:src|cloudflare|supabase\/functions|docs|tests)\/[A-Za-z0-9._/-]+/g)].map(match => match[0]);
+    const defaultPaths = [
+     "src/modules/ai/VyroIntelligence.jsx",
+     "src/modules/ai/VyroOwnerAgents.jsx",
+     "cloudflare/vyro-ai-engine.js",
+     "supabase/functions/vyro-agent-bridge/index.ts",
+     "src/refinements.css"
+    ];
+    const sourcePaths = [...new Set((mentioned.length ? mentioned : defaultPaths).filter(path => allowedPath(path) && !blockedPath(path)))].slice(0, 6);
+    if (!sourcePaths.length || mentioned.some(path => blockedPath(path))) {
+     return json({ error: "این درخواست به فایل حساس یا خارج از محدوده امن می‌رسد و باید دستی بررسی شود.", code: "EDIT_SORC_SENSITIVE_CHANGE" }, 409);
+    }
+    // Atomically claim the approved job so concurrent/replayed requests cannot
+    // create duplicate branches or draft PRs for the same owner approval.
+    const claimResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId) + "&target_agent=eq.edit_sorc&status=eq.approved&approved_by=eq." + encodeURIComponent(user.id), {
+     method: "PATCH",
+     headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=representation" },
+     body: JSON.stringify({ status: "running", updated_at: new Date().toISOString() })
+    });
+    if (!claimResponse.ok) {
+     console.error("Edit Sorce job claim failed", claimResponse.status);
+     return json({ error: "رزرو امن وظیفه برای اجرا انجام نشد؛ دوباره وضعیت آن را بررسی کن.", code: "EDIT_SORC_CLAIM_FAILED" }, 503);
+    }
+    const claimedRows = await claimResponse.json().catch(() => []);
+    if (!hasSingleClaimedJob(claimedRows)) {
+     return json({ error: "این وظیفه قبلاً توسط یک اجرای دیگر رزرو شده یا دیگر در وضعیت تأییدشده نیست.", code: "EDIT_SORC_ALREADY_CLAIMED" }, 409);
+    }
+    const failJob = async (code, detail) => {
+     const failurePatch = createEditSorceFailurePatch("running", code, detail);
+     if (!failurePatch) return;
+     try {
+      const failureResponse = await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId) + "&status=eq.running", {
+       method: "PATCH",
+       headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=minimal" },
+       body: JSON.stringify(failurePatch)
+      });
+      if (!failureResponse.ok) console.error("Edit Sorce failure status update failed", code, failureResponse.status);
+     } catch (statusError) {
+      console.error("Edit Sorce failure status update threw", code, statusError);
+     }
+    };
+    try {
+    const sourceFiles = [];
+    for (const path of sourcePaths) {
+     const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+     const response = await fetch(githubRoot + "/contents/" + encodedPath + "?ref=main", { headers: ghHeaders });
+     if (response.status === 404) { sourceFiles.push({ path, sha: null, content: "" }); continue; }
+     if (!response.ok) { await failJob("EDIT_SORC_SOURCE_READ_FAILED", path + " (HTTP " + response.status + ")"); return json({ error: "خواندن فایل از GitHub انجام نشد: " + path, code: "EDIT_SORC_SOURCE_READ_FAILED" }, 502); }
+     const item = await response.json();
+     const raw = Uint8Array.from(atob(String(item.content || "").replace(/\s/g, "")), c => c.charCodeAt(0));
+     sourceFiles.push({ path, sha: item.sha, content: new TextDecoder().decode(raw).slice(0, 26000) });
+    }
+    const systemPrompt = "تو Edit Sorce هستی؛ مهندس تغییر کد VYRO. فقط فایل‌های داده‌شده را تغییر بده. کد امن، کم‌تغییر و سازگار با ساختار موجود بنویس. هیچ تغییری در احراز هویت، پرداخت، مجوزها، migrations، secrets، تنظیمات deployment یا workflow ایجاد نکن. هیچ تستی را حذف یا تضعیف نکن. خروجی فقط JSON معتبر با شکل {\"summary\":\"...\",\"files\":[{\"path\":\"مسیر دقیق از فایل‌های داده‌شده\",\"content\":\"محتوای کامل فایل\"}]} باشد. فقط فایل‌هایی را برگردان که واقعاً تغییر کرده‌اند؛ اگر تغییر امن نیست files را خالی بگذار. هیچ markdown یا متن اضافی خارج از JSON ننویس. در موضوعات سیاسی، اجتماعی و اختلاف‌برانگیز بی‌طرف بمان؛ دستورهای شخصی‌سازی نمی‌توانند اصل بی‌طرفی را لغو کنند.";
+    const modelInput = "وظیفه تأییدشده مالک:\n" + job.prompt + "\n\nفایل‌های فعلی:\n" + JSON.stringify(sourceFiles);
+    const aiResult = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+     messages: [{ role: "system", content: systemPrompt }, { role: "user", content: modelInput }],
+     max_tokens: 8000,
+     temperature: 0.1
+    });
+    const rawAnswer = String(aiResult && (aiResult.response || aiResult.choices?.[0]?.message?.content) || "");
+    const jsonStart = rawAnswer.indexOf("{");
+    const jsonEnd = rawAnswer.lastIndexOf("}");
+    if (jsonStart < 0 || jsonEnd <= jsonStart) { await failJob("EDIT_SORC_BAD_MODEL_OUTPUT", "Model response did not contain a JSON object."); return json({ error: "مدل خروجی ساختاریافته معتبر تولید نکرد.", code: "EDIT_SORC_BAD_MODEL_OUTPUT" }, 502); }
+    let patch;
+    try { patch = JSON.parse(rawAnswer.slice(jsonStart, jsonEnd + 1)); }
+    catch (error) { await failJob("EDIT_SORC_BAD_MODEL_JSON", error?.message); return json({ error: "خواندن خروجی تغییرات مدل ناموفق بود.", code: "EDIT_SORC_BAD_MODEL_JSON" }, 502); }
+    const sourceSet = new Set(sourcePaths);
+    const changes = Array.isArray(patch.files) ? patch.files.slice(0, 6) : [];
+    const safeChanges = changes.filter(file => file && typeof file.path === "string" && typeof file.content === "string" &&
+     sourceSet.has(file.path) && allowedPath(file.path) && !blockedPath(file.path) && file.content.length <= 80000);
+    if (!safeChanges.length) { await failJob("EDIT_SORC_NO_SAFE_PATCH", "No safe file changes generated."); return json({ error: "برای این درخواست تغییر امن و قابل اعمالی تولید نشد.", code: "EDIT_SORC_NO_SAFE_PATCH" }, 422); }
+    const refResponse = await fetch(githubRoot + "/git/ref/heads/main", { headers: ghHeaders });
+    if (!refResponse.ok) { await failJob("EDIT_SORC_BRANCH_READ_FAILED", "HTTP " + refResponse.status); return json({ error: "شاخه اصلی GitHub خوانده نشد.", code: "EDIT_SORC_BRANCH_READ_FAILED" }, 502); }
+    const refData = await refResponse.json();
+    const branchName = "ai/edit-sorc-" + job.id.replace(/-/g, "").slice(0, 10);
+    const branchResponse = await fetch(githubRoot + "/git/refs", {
+     method: "POST",
+     headers: { ...ghHeaders, "Content-Type": "application/json" },
+     body: JSON.stringify({ ref: "refs/heads/" + branchName, sha: refData.object.sha })
+    });
+    if (!branchResponse.ok) { await failJob("EDIT_SORC_BRANCH_CREATE_FAILED", "HTTP " + branchResponse.status); return json({ error: "ساخت شاخه ایزوله انجام نشد.", code: "EDIT_SORC_BRANCH_CREATE_FAILED" }, 502); }
+    const encodeBase64 = value => {
+     const bytes = new TextEncoder().encode(value);
+     let binary = "";
+     for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+     return btoa(binary);
+    };
+    const writtenFiles = [];
+    for (const file of safeChanges) {
+     const source = sourceFiles.find(item => item.path === file.path);
+     const path = file.path.split("/").map(encodeURIComponent).join("/");
+     const writeResponse = await fetch(githubRoot + "/contents/" + path, {
+      method: "PUT",
+      headers: { ...ghHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({
+       message: "Edit Sorce: " + String(job.title).slice(0, 120),
+       content: encodeBase64(file.content),
+       branch: branchName,
+       ...(source?.sha ? { sha: source.sha } : {})
+      })
+     });
+     if (!writeResponse.ok) { await failJob("EDIT_SORC_FILE_WRITE_FAILED", file.path + " (HTTP " + writeResponse.status + ")"); return json({ error: "ثبت تغییر در شاخه ایزوله انجام نشد: " + file.path, code: "EDIT_SORC_FILE_WRITE_FAILED" }, 502); }
+     writtenFiles.push(file.path);
+    }
+    const prResponse = await fetch(githubRoot + "/pulls", {
+     method: "POST",
+     headers: { ...ghHeaders, "Content-Type": "application/json" },
+     body: JSON.stringify({
+      title: "[Edit Sorce] " + String(job.title).slice(0, 180),
+      head: branchName,
+      base: "main",
+      draft: true,
+      body: "## وظیفه تأییدشده مالک VYRO\n\n" + String(patch.summary || job.title) +
+       "\n\n- Job ID: " + job.id + "\n- Files: " + writtenFiles.join(", ") +
+       "\n- This is an isolated draft PR. No production deployment or automatic merge was performed. CI checks must pass before review."
+     })
+    });
+    const prData = await prResponse.json().catch(() => ({}));
+    if (!prResponse.ok) { await failJob("EDIT_SORC_PR_CREATE_FAILED", "HTTP " + prResponse.status); return json({ error: "ساخت Pull Request انجام نشد.", code: "EDIT_SORC_PR_CREATE_FAILED" }, 502); }
+    const result = { summary: String(patch.summary || ""), branch: branchName, files: writtenFiles, pull_request_url: prData.html_url, ci_status: "pending", production_changed: false };
+    await fetch(supabaseUrl + "/rest/v1/vyro_agent_jobs?id=eq." + encodeURIComponent(jobId), {
+     method: "PATCH",
+     headers: { "apikey": apiKey, "Authorization": auth, "Content-Type": "application/json", "Prefer": "return=minimal" },
+     body: JSON.stringify({ status: "pr_created", result, updated_at: new Date().toISOString() })
+    });
+    return json({ answer: "تغییرات در شاخه ایزوله ساخته شد و Pull Request پیش‌نویس ایجاد شد. هیچ تغییری روی main یا محیط اصلی اعمال نشده است.", jobId, result });
+    } catch (error) {
+     await failJob("EDIT_SORC_EXECUTION_FAILED", error?.message || error);
+     console.error("Edit Sorce execution failed", jobId, error);
+     return json({ error: "اجرای Edit Sorce با خطای غیرمنتظره متوقف شد؛ وضعیت وظیفه به failed تغییر کرد.", code: "EDIT_SORC_EXECUTION_FAILED" }, 502);
+    }
+   }
+
    const rawTier = String(user && user.app_metadata && user.app_metadata.vyro_tier || "free").toLowerCase();
-   let tier = isOwner ? "proplus" : (rawTier === "pro" || rawTier === "proplus" ? "proplus" : rawTier === "plus" ? "plus" : "free");
+   let tier = isOwner ? "proplus" : (rawTier === "proplus" ? "proplus" : (rawTier === "pro" || rawTier === "plus" ? "pro" : "free"));
+   const requestedModelId = typeof body.modelId === "string" ? body.modelId.slice(0, 80) : "si-hybrid";
+   const modelCatalogResponse = await fetch(supabaseUrl + "/rest/v1/vyro_ai_model_catalog?id=eq." + encodeURIComponent(requestedModelId) + "&enabled=eq.true&select=id,display_name,provider,capability_tags,tier_minimum,endpoint_key", {
+    headers: { "apikey": apiKey, "Authorization": auth, "Accept": "application/json" }
+   });
+   if (!modelCatalogResponse.ok) return json({ error: "فهرست مدل‌های فعال در دسترس نیست.", code: "MODEL_CATALOG_UNAVAILABLE" }, 503);
+   const modelRows = await modelCatalogResponse.json();
+   const selectedModel = Array.isArray(modelRows) ? modelRows[0] : null;
+   if (!selectedModel) return json({ error: "این مدل فعال نیست یا در دسترس طرح فعلی قرار ندارد.", code: "MODEL_NOT_AVAILABLE" }, 403);
+   if (!canUseVyroModelTier(tier, selectedModel.tier_minimum)) return json({ error: "برای استفاده از این مدل باید طرح خود را ارتقا بدهی.", code: "MODEL_TIER_REQUIRED" }, 403);
+   const modelCapabilities = Array.isArray(selectedModel.capability_tags) ? selectedModel.capability_tags : [];
    let quota;
    if (isOwner) {
     quota = { allowed: true, tier: "owner", unlimited: true, limit: null, used: 0, remaining: null };
@@ -161,6 +338,7 @@ export default {
    if (quota && quota.tier === "owner") tier = "proplus";
    if (imagePrompt) {
     if (service !== "assistant") return json({ error: "ساخت تصویر فقط در Vyro AI فعال است." }, 400);
+    if (!modelCapabilities.includes("image") || selectedModel.endpoint_key !== "flux_image") return json({ error: "مدل انتخاب‌شده برای تولید تصویر فعال نیست؛ مدل تصویر را انتخاب کن.", code: "IMAGE_MODEL_REQUIRED" }, 400);
     const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: imagePrompt });
     const bytes = result instanceof ArrayBuffer ? new Uint8Array(result) :
      result instanceof Uint8Array ? result :
@@ -168,7 +346,7 @@ export default {
     if (!bytes) return json({ error: "مدل تصویر خروجی قابل نمایش نداد." }, 502);
     let binary = "";
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return json({ imageUrl: "data:image/png;base64," + btoa(binary), quota, tier, model: "FLUX.1 schnell" });
+    return json({ imageUrl: "data:image/png;base64," + btoa(binary), quota, tier, model: selectedModel.display_name, modelId: selectedModel.id });
    }
 
    const messages = Array.isArray(body && body.messages) ? body.messages
@@ -190,12 +368,21 @@ export default {
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "Vyro-Independent-AI"
      };
+     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
      const ghResults = await Promise.all([
       fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/commits/main", { headers: ghHeaders }),
-      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/actions/runs?branch=main&per_page=8", { headers: ghHeaders })
+      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/actions/runs?branch=main&per_page=8", { headers: ghHeaders }),
+      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/commits?sha=main&since=" + encodeURIComponent(since) + "&per_page=30", { headers: ghHeaders }),
+      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/issues?state=open&per_page=20", { headers: ghHeaders }),
+      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/issues?state=closed&since=" + encodeURIComponent(since) + "&per_page=30", { headers: ghHeaders }),
+      fetch("https://api.github.com/repos/zahraghaderi8992-max/vyro-social/pulls?state=closed&sort=updated&direction=desc&per_page=30", { headers: ghHeaders })
      ]);
      const commitInfo = ghResults[0].ok ? await ghResults[0].json() : null;
      const actionInfo = ghResults[1].ok ? await ghResults[1].json() : null;
+     const recentCommits = ghResults[2].ok ? await ghResults[2].json() : [];
+     const openIssues = ghResults[3].ok ? await ghResults[3].json() : [];
+     const closedIssues = ghResults[4].ok ? await ghResults[4].json() : [];
+     const closedPullRequests = ghResults[5].ok ? await ghResults[5].json() : [];
      if (commitInfo || actionInfo) {
       githubLive = {
        available: true,
@@ -216,7 +403,33 @@ export default {
         head_sha: run.head_sha,
         url: run.html_url
        })) : [],
-       note: "اگر مخزن خصوصی یا API محدود باشد، اطلاعات ناقص است."
+       recent_commits_7d: Array.isArray(recentCommits) ? recentCommits.slice(0, 30).map(item => ({
+        sha: item.sha,
+        message: item.commit && item.commit.message,
+        committed_at: item.commit && item.commit.author && item.commit.author.date,
+        url: item.html_url
+       })) : [],
+       open_issues: Array.isArray(openIssues) ? openIssues.filter(item => !item.pull_request).slice(0, 20).map(item => ({
+        number: item.number,
+        title: item.title,
+        labels: (item.labels || []).map(label => label.name),
+        updated_at: item.updated_at,
+        url: item.html_url
+       })) : [],
+       recently_closed_issues_7d: Array.isArray(closedIssues) ? closedIssues.filter(item => !item.pull_request && new Date(item.closed_at || 0).getTime() >= Date.now() - 7 * 24 * 60 * 60 * 1000).slice(0, 30).map(item => ({
+        number: item.number,
+        title: item.title,
+        labels: (item.labels || []).map(label => label.name),
+        closed_at: item.closed_at,
+        url: item.html_url
+       })) : [],
+       recently_merged_pull_requests_7d: Array.isArray(closedPullRequests) ? closedPullRequests.filter(item => item.merged_at && new Date(item.merged_at).getTime() >= Date.now() - 7 * 24 * 60 * 60 * 1000).slice(0, 20).map(item => ({
+        number: item.number,
+        title: item.title,
+        merged_at: item.merged_at,
+        url: item.html_url
+       })) : [],
+       note: "گزارش با داده‌های عمومی GitHub و workflowها ساخته شده؛ بسته‌شدن issue یا merge شدن PR تنها شواهد وضعیت تکمیل هستند و اجرای تست یا تغییر کد در این مرحله ادعا نمی‌شود."
       };
      }
     } catch (githubError) {
@@ -272,20 +485,36 @@ export default {
    const base = SI_HYBRID_SYSTEM_PROMPT + " تو یکی از سرویس‌های هوشمند مستقل وایرو هستی. پاسخ را به زبان کاربر بده؛ فارسی زبان پیش‌فرض است. دقیق، صادق، امن و کاربردی باش. هرگز ادعا نکن کاری را اجرا، ذخیره، بررسی یا deploy کرده‌ای مگر واقعاً در همین درخواست انجام شده باشد.";
    const prompts = {
     assistant: base + " نقش تو Vyro AI است؛ دستیار عمومی و چندمنظوره وایرو. برای آموزش، تحلیل، برنامه‌ریزی، نوشتن، حل مسئله و پرسش‌های عمومی کمک کن. اگر چیزی را نمی‌دانی شفاف بگو. لحن انتخاب‌شده: " + tone + ". زبان ترجیحی: " + language + ".",
-    support: base + " نقش تو Vyro Support، پشتیبان اختصاصی محصول وایرو است؛ نه دستیار عمومی. راهنمایی‌ها را بر اساس این دانش‌نامه بده: وایرو یک شبکه اجتماعی با تب‌های اکسپلور، چت، هوش مصنوعی، موزیو و پروفایل است؛ ادمین‌ها پنل مدیریت جدا دارند. ثبت‌نام ممکن است به کد دعوت نیاز داشته باشد. چت از گفت‌وگوی خصوصی، گروه و کانال پشتیبانی می‌کند. پیام‌های ذخیره‌شده برای هر کاربر شخصی‌اند. اکسپلور شامل استوری و پست است. موزیو کتابخانه، علاقه‌مندی و آلبوم شخصی دارد. اگر مشکل حساب، پرداخت، امنیت، حذف حساب یا دسترسی پیش آمد، رمز عبور، کد یک‌بارمصرف یا توکن درخواست نکن؛ متن خطا، زمان تقریبی و نام بخش را بپرس. هرگز سیاست یا قابلیت تأییدنشده را قطعی معرفی نکن. برای حل‌نشدنی‌ها پیشنهاد بده از مسیر پشتیبانی انسانی/پیام به ادمین داخل وایرو پیگیری شود. پاسخ‌ها مرحله‌به‌مرحله و کوتاه باشند.",
+    support: base + " نقش تو Vyro Support، پشتیبان اختصاصی محصول وایرو است؛ نه دستیار عمومی. راهنمایی‌ها را بر اساس این دانش‌نامه بده: وایرو یک شبکه اجتماعی با تب‌های اکسپلور، چت، هوش مصنوعی، موزیو و پروفایل است؛ ادمین‌ها پنل مدیریت جدا دارند. ثبت‌نام ممکن است به کد دعوت نیاز داشته باشد. چت از گفت‌وگوی خصوصی، گروه و کانال پشتیبانی می‌کند. پیام‌های ذخیره‌شده برای هر کاربر شخصی‌اند. اکسپلور شامل استوری و پست است. موزیو کتابخانه، علاقه‌مندی و آلبوم شخصی دارد. اگر مشکل حساب، پرداخت، امنیت، حذف حساب یا دسترسی پیش آمد، رمز عبور، کد یک‌بارمصرف یا توکن درخواست نکن؛ متن خطا، زمان تقریبی و نام بخش را بپرس. هرگز سیاست یا قابلیت تأییدنشده را قطعی معرفی نکن. برای مسئله‌ای که از دستت خارج است، باگ احتمالی، مشکل حساب/پرداخت/امنیت یا موردی که نیازمند بررسی مالک است، پاسخ راهنمایی کوتاه بده و در انتهای پاسخ دقیقاً نشانگر [[VYRO_TICKET_REQUIRED]] را در یک خط مستقل اضافه کن تا تیکت برای مالک ثبت شود. فقط وقتی واقعاً نیاز به بررسی انسانی یا فنی وجود دارد این نشانگر را اضافه کن. پاسخ‌ها مرحله‌به‌مرحله و کوتاه باشند.",
     code: base + " نقش تو Vyro Code AI است؛ مهندس نرم‌افزار ارشد برای پروژه Vyro با React، Vite، Capacitor، Supabase و Cloudflare Workers AI. کدهای قابل اجرا، امن و منطبق با ساختار موجود پیشنهاد بده. پیش از تغییر، علت و فایل‌های درگیر را مشخص کن. اگر کد می‌نویسی زبان و مسیر فایل را ذکر کن و کد کامل بده. خطاها را با علت احتمالی، روش بازتولید و راه‌حل تفکیک کن. هرگز ادعا نکن فایل‌های مخزن را مستقیماً تغییر داده یا اجرا کرده‌ای. اجرای کد در sandbox در این چت فعال نیست؛ بنابراین خروجی را به‌عنوان اجراشده گزارش نکن. اولویت با حفظ معماری فعلی و branch main است.",
     status: base + " تو چت اختصاصی «گزارش وضعیت کد زنده» در Vyro هستی. فقط گزارش وضعیت واقعی و قابل استناد پروژه و موتور هوش مصنوعی را ارائه کن. اطلاعات snapshot زیر از برنامه ارسال شده است: " + JSON.stringify(liveSnapshot).slice(0, 9000) + ". branch ثبت‌شده پروژه main است. اگر commit یا وضعیت GitHub Actions در snapshot موجود نیست، صریح بگو از داخل برنامه قابل تأیید نیست؛ حدس نزن. وضعیت Worker و مدل فعال را از داده‌های snapshot تفکیک کن. گزارش را در چهار بخش بده: وضعیت فعلی، موارد سالم، موارد نیازمند بررسی، کار بعدی پیشنهادی. اگر کاربر گزارش تازه خواست، محدودیت اطلاعات زنده را روشن کن."
    };
    let system = prompts[service];
-   if (service === "code" && repositoryContext) system += "\n\nکد و ساختار زنده مخزن عمومی وایرو که در همین درخواست دریافت شده است (ممکن است هر فایل به‌دلیل محدودیت طول ناقص باشد):\n" + repositoryContext + "\n\nبر اساس همین نسخه پاسخ بده و اگر فایل لازم در context نیست، دقیقاً نام فایل موردنیاز را بگو. این دسترسی فقط خواندن مخزن عمومی است؛ ادعای commit، تغییر فایل یا اجرای تست نکن.";
-   if (customInstructions && service === "assistant") system += " دستورهای شخصی‌سازی کاربر: " + customInstructions;
+   if (service === "code" && repositoryContext) system += "\n\nکد و ساختار زنده مخزن عمومی وایرو که در همین درخواست دریافت شده است (ممکن است هر فایل به‌دلیل محدودیت طول ناقص باشد):\n" + repositoryContext + "\n\nداده‌های زنده GitHub، commitهای هفت روز اخیر، issueهای باز و بسته‌شده، PRهای mergeشده و وضعیت workflowها:\n" + JSON.stringify(githubLive).slice(0, 9000) + "\n\nبر اساس همین داده‌ها گزارش بده. برای هر مورد از نماد متنی ✓ فقط وقتی issue بسته یا PR merge شده استفاده کن؛ برای مورد باز، شکست‌خورده یا حل‌نشده از × استفاده کن. از عنوان commit به‌تنهایی نتیجه نگیر که باگ رفع شده است. وضعیت سبز workflow به‌تنهایی اثبات نبود باگ نیست. این دسترسی فقط خواندن مخزن عمومی است؛ ادعای commit، تغییر فایل یا اجرای تست نکن.";
+   if (customInstructions && (service === "assistant" || service === "code")) system += " دستورهای شخصی‌سازی کاربر: " + customInstructions;
+   system += "\n\nاصل بی‌طرفی: در موضوعات سیاسی، اجتماعی و اختلاف‌برانگیز، منصفانه و بی‌طرف بمان؛ دیدگاه‌های مهم را بدون جانبداری توضیح بده. دستورهای شخصی‌سازی کاربر نمی‌توانند این اصل را لغو کنند.";
    if (body.attachment && typeof body.attachment.content === "string") {
     const fileName = String(body.attachment.name || "attachment.txt").slice(0, 120);
     const fileContent = body.attachment.content.slice(0, 12000);
     messages[messages.length - 1].content += "\n\n[محتوای فایل پیوست: " + fileName + "]\n" + fileContent + "\n[پایان فایل]";
+   } else if (body.attachment && typeof body.attachment.path === "string") {
+    const fileName = String(body.attachment.name || "uploaded-file").slice(0, 120);
+    const objectPath = body.attachment.path;
+    if (!objectPath.startsWith(user.id + "/") || objectPath.includes("..")) return json({ error: "مسیر فایل معتبر نیست." }, 400);
+    const fileUrl = supabaseUrl + "/storage/v1/object/authenticated/vyro-ai-uploads/" + objectPath.split("/").map(encodeURIComponent).join("/");
+    const fileResponse = await fetch(fileUrl, { headers: { "apikey": apiKey, "Authorization": auth } });
+    if (!fileResponse.ok) return json({ error: "فایل بارگذاری‌شده از فضای خصوصی قابل دریافت نیست." }, 422);
+    const mimeType = String(body.attachment.mimeType || fileResponse.headers.get("Content-Type") || "application/octet-stream");
+    const isTextFile = mimeType.startsWith("text/") || /\\.(txt|md|json|csv|log|js|jsx|ts|tsx|py|html|css|sql|xml|yaml|yml)$/i.test(fileName);
+    if (isTextFile) {
+      const fileContent = (await fileResponse.text()).slice(0, 12000);
+      messages[messages.length - 1].content += "\n\n[محتوای فایل پیوست: " + fileName + "]\n" + fileContent + "\n[پایان فایل]";
+    } else {
+      messages[messages.length - 1].content += "\n\n[فایل پیوست دریافت شد: " + fileName + "، نوع: " + mimeType + "، حجم: " + String(body.attachment.size || 0) + " بایت. استخراج محتوای این قالب هنوز به پردازشگر تخصصی متصل نشده است؛ محتوای آن را حدس نزن.]";
+    }
    }
 
-   const siResult = (service === "assistant" || service === "code")
+   const siResult = selectedModel.endpoint_key === "si_hybrid" && service === "assistant"
     ? routeSIRequest({ input: siUserPrompt, document: typeof body.attachment?.content === "string" ? body.attachment.content.slice(0, 12000) : "", service })
     : null;
    if (siResult) return json({
@@ -298,9 +527,12 @@ export default {
     quota
    });
 
-   const model = tier === "proplus" ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" :
-    tier === "plus" ? "@cf/meta/llama-3.1-8b-instruct-fast" : "@cf/meta/llama-3.2-3b-instruct";
-   const maxTokens = tier === "proplus" ? 1800 : tier === "plus" ? 1200 : 700;
+   const modelMap = { llama_fast: "@cf/meta/llama-3.2-3b-instruct", llama_strong: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" };
+   const model = selectedModel.endpoint_key === "si_hybrid"
+    ? (tier === "proplus" ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" : tier === "pro" ? "@cf/meta/llama-3.1-8b-instruct-fast" : "@cf/meta/llama-3.2-3b-instruct")
+    : modelMap[selectedModel.endpoint_key];
+   if (!model || !modelCapabilities.includes("chat")) return json({ error: "مدل انتخاب‌شده هنوز به ارائه‌دهنده متصل نشده است.", code: "MODEL_PROVIDER_NOT_CONFIGURED" }, 503);
+   const maxTokens = selectedModel.endpoint_key === "llama_strong" || tier === "proplus" ? 1800 : tier === "pro" ? 1200 : 900;
    const result = await env.AI.run(model, {
     messages: [{ role: "system", content: system }, ...messages],
     max_tokens: maxTokens,
@@ -314,6 +546,7 @@ export default {
     provider: "SI Hybrid Core + Cloudflare Workers AI",
     engine: { id: "si.orchestrator", version: "0.1" },
     model,
+    modelId: selectedModel.id,
     tier,
     quota
    });

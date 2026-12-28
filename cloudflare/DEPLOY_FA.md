@@ -33,3 +33,32 @@ npx wrangler@latest secret put TURNSTILE_SECRET
 - اگر درخواست تخصصی پاسخ نداد، وضعیت quota و لاگ Worker را بررسی کن.
 
 این تنظیمات فقط استقرار Worker را آماده می‌کند؛ فایل‌ها تا اجرای فرمان deploy روی Cloudflare فعال نمی‌شوند.
+
+
+## انتشار نسخه جدید موتور SI وایرو از GitHub Actions
+
+فایل `.github/workflows/deploy-vyro-ai-engine.yml` فقط با اجرای دستی از بخش Actions منتشر می‌شود؛ هیچ انتشار خودکاری از شاخه آزمایشی انجام نمی‌دهد.
+
+پیش از اجرا، این دو Secret را در تنظیمات مخزن GitHub ثبت کن:
+- `CLOUDFLARE_API_TOKEN`: توکن Cloudflare با دسترسی ویرایش Workers.
+- `CLOUDFLARE_ACCOUNT_ID`: شناسه حساب Cloudflare.
+
+سپس از GitHub → Actions → Deploy VYRO SI AI Engine → Run workflow استفاده کن. تنظیمات binding مدل‌های Workers AI در `cloudflare/wrangler.toml` تعریف شده است. Secretهای موجود Worker مانند `TURNSTILE_SECRET` باید در داشبورد Cloudflare باقی بمانند؛ هیچ secretی داخل مخزن یا فایل تنظیمات قرار نده.
+
+این انتشار را فقط پس از ادغام شاخه و بررسی تست‌ها انجام بده. انتشار Worker مستقل از انتشار وب‌اپ و Edge Functionهای Supabase است.
+
+
+### دسترسی GitHub برای Edit Sorce
+
+برای اینکه Edit Sorce بعد از تأیید مالک بتواند فقط در شاخه جداگانه تغییر ثبت کند و Pull Request پیش‌نویس بسازد، یک Fine-grained Personal Access Token بساز که فقط به مخزن `zahraghaderi8992-max/vyro-social` دسترسی داشته باشد و مجوزهای زیر را داشته باشد:
+- Contents: Read and write
+- Pull requests: Read and write
+- Metadata: Read
+
+این توکن را در Cloudflare Worker با نام Secret زیر ثبت کن:
+```bash
+wrangler secret put GITHUB_TOKEN
+```
+مقدار توکن را فقط در ورودی محرمانه وارد کن؛ داخل GitHub، کد، فایل `wrangler.toml` یا چت قرار نده.
+
+Edit Sorce فقط پس از تأیید مالک، branch ایزوله و Draft Pull Request می‌سازد. Merge به `main` و انتشار production خودکار نیست. CI روی Pull Request اجرا می‌شود و مالک باید نتیجه را بررسی کند. تغییرات حساس در auth، پرداخت، مجوزها، migrationها، secretها و workflowها توسط عامل خودکار رد می‌شوند و به بررسی دستی نیاز دارند.

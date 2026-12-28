@@ -2,7 +2,7 @@ name: Build VYRO Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/vyro-si-agent-suite]
     paths:
       - 'src/**'
       - 'public/**'
@@ -26,27 +26,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Run unit tests
+        run: npm test
       - name: Sync shared VYRO version metadata
         run: npm run version:sync
       - name: Build web app
         env:
-          VITE_SUPABASE_URL: https://vyro-ai-engine.vyro-social.workers.dev/supabase
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY_ANDROID }}
           VITE_VYRO_OTP_AUTH_UI_ENABLED: ${{ vars.VITE_VYRO_OTP_AUTH_UI_ENABLED }}
-        run: npm run build
+        run: |
+          test -n "$VITE_SUPABASE_URL" || { echo "Missing VITE_SUPABASE_URL secret"; exit 1; }
+          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "Missing VITE_SUPABASE_PUBLISHABLE_KEY secret"; exit 1; }
+          npm run build
       - name: Add Android platform
         run: npx cap add android
       - name: Sync Capacitor
@@ -56,10 +61,16 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
+      - name: Report APK size and checksum
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
+          stat --printf='APK_SIZE_BYTES=%s\n' "$APK_PATH"
+          sha256sum "$APK_PATH"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: vyro-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7

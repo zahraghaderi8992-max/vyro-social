@@ -1785,3 +1785,37 @@ input[type=file]{
 .music-playlist-row>button:first-child.selected{color:#ffd700}
 .music-playlist-row small{color:#a9a9b6;font-size:11px}
 .music-playlist-row .track-icon{width:32px;height:32px;display:grid;place-items:center;border:1px solid rgba(255,215,0,.16);border-radius:9px;background:rgba(255,215,0,.05);color:#ffd700}
+
+
+.vyro-agent-operator-panel>input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:inherit;font:inherit;font-size:12px}
+.vyro-agent-operator-checks{display:flex;flex-wrap:wrap;gap:12px}
+.vyro-agent-operator-checks label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px}
+.vyro-agent-operator-checks input{accent-color:var(--lime)}
+.vyro-agent-operator-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.vyro-agent-operator-row>span{display:grid;gap:3px;min-width:0}
+.vyro-agent-operator-row b{font-size:11px;overflow-wrap:anywhere}
+.vyro-agent-operator-row small{font-size:9px;color:var(--muted)}
+.vyro-agent-operator-row button{padding:7px 10px;border:1px solid rgba(220,100,100,.4);border-radius:9px;background:transparent;color:#e39a9a;font:inherit;font-size:10px}
+
+
+/* Owner's batch decision controls for Live Kod reports */
+.vyro-agent-job-actions button.selected{
+ border-color:var(--lime,#d4b13f)!important;
+ background:color-mix(in srgb,var(--lime,#d4b13f) 14%,var(--panel,#15161a))!important;
+ color:var(--lime,#d4b13f)!important;
+}
+.vyro-agent-job-submit{
+ display:flex;align-items:center;justify-content:space-between;gap:12px;
+ padding:12px;border:1px solid var(--line);border-radius:12px;
+ background:color-mix(in srgb,var(--panel,#15161a) 88%,transparent);
+}
+.vyro-agent-job-submit small{color:var(--muted,#aaa);font-size:11px}
+.vyro-agent-job-submit button{
+ min-height:38px;padding:8px 16px;border:1px solid var(--lime,#d4b13f);
+ border-radius:10px;background:var(--lime,#d4b13f);color:#171717;font:inherit;font-weight:700;
+}
+.vyro-agent-job-submit button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:520px){
+ .vyro-agent-job-submit{align-items:stretch;flex-direction:column}
+ .vyro-agent-job-submit button{width:100%}
+}

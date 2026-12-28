@@ -9,6 +9,7 @@ on:
       - work/chat-cloud-sync-and-gif-send-2026-11-05
       - work/vyro-structure-polish-2026-11-08
       - work/si-core-integration-2026-12-23
+      - feature/vyro-si-agent-suite
   workflow_dispatch:
 
 permissions:
@@ -32,6 +33,14 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run unit tests
         run: npm test
+      - name: Check Cloudflare Worker syntax
+        run: node --check cloudflare/vyro-ai-engine.js
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase agent functions
+        run: deno check supabase/functions/vyro-agent-bridge/index.ts supabase/functions/vyro-agent-runner/index.ts
       - name: Build web application
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
