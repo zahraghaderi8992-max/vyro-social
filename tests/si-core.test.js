@@ -77,10 +77,8 @@ test('arithmetic engine supports modulo and right-associative powers', () => {
   assert.match(routeSIRequest({ input: '=2^3^2' }).answer, /= 512$/);
 });
 
-test('arithmetic engine rejects trailing tokens instead of partially evaluating', () => {
-  const result = routeSIRequest({ input: '=2+3abc' });
-  assert.equal(result.engineId, 'si.specialist.error');
-  assert.match(result.answer, /قابل تشخیص نیست/);
+test('arithmetic routing refuses unsupported trailing characters instead of partially evaluating', () => {
+  assert.equal(routeSIRequest({ input: '=2+3abc' }), null);
 });
 
 test('algebra engine handles repeated roots and rejects unsupported cubic terms', () => {
