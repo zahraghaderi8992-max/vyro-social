@@ -32,7 +32,7 @@ This runbook prepares an isolated validation path for the SI, Vyro AI, AI Suppor
 1. Run `.github/workflows/validate-vyro.yml` on the feature branch.
 2. Require unit tests, Worker syntax validation, Deno type-checking, and Vite build to pass.
 3. For Android, set repository secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (publishable/anon key only, never `service_role`). Optional `GIPHY_API_KEY_ANDROID` controls GIF search.
-4. Run `.github/workflows/build-apk.yml` manually from the feature branch or let a relevant source change trigger it. It produces a debug APK and logs its byte size and SHA-256; it does not sign a release APK.
+4. Run `.github/workflows/build-apk.yml` manually from the feature branch or let a relevant source change trigger it. It uses `npm install` because this repository currently has no lockfile. It produces a debug APK and logs its byte size and SHA-256; it does not sign a release APK.
 5. Keep the Pages artifact as a short-lived preview artifact; do not publish it as production.
 
 ## Acceptance checks
@@ -50,6 +50,7 @@ This runbook prepares an isolated validation path for the SI, Vyro AI, AI Suppor
 - A paid Supabase development branch is intentionally out of scope until the user provisions separate SI and VYRO servers.
 - Production Edge Functions are older than the feature-branch source. They must not be updated during this development phase.
 - The Cloudflare Worker staging environment and its GitHub secret are not configured.
+- An initial APK run failed at `npm ci` because no package lock exists; the workflow was corrected to `npm install`. The retry must still be checked.
 - The APK workflow's required GitHub Actions secrets cannot be inspected through repository source; confirm them in Settings → Secrets and variables → Actions before triggering the build.
 - Supabase read-only inspection on 2026-12-28 confirmed RLS is enabled on the agent conversations, messages, jobs, operators, AI preferences/model catalog, and support-ticket tables. This is not a substitute for cross-account policy tests.
 - Security advisor still reports leaked-password protection disabled. Performance advisor reports seven unindexed foreign keys, five RLS initplan notices, and multiple permissive-policy notices. Do not modify production to clear these notices.
