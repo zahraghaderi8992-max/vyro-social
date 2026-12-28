@@ -1,33 +1,29 @@
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+import { getCorsHeaders } from "../_shared/cors-policy.js";
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+const json = (req: Request, body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...getCorsHeaders(req, Deno.env.get("VYRO_ALLOWED_ORIGINS") || ""), "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: getCorsHeaders(req, Deno.env.get("VYRO_ALLOWED_ORIGINS") || "") });
+  if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
 
   const authorization = req.headers.get("Authorization") || "";
   const apiKey = req.headers.get("apikey") || "";
-  if (!authorization.startsWith("Bearer ") || !apiKey) return json({ error: "ورود معتبر لازم است." }, 401);
+  if (!authorization.startsWith("Bearer ") || !apiKey) return json(req, { error: "ورود معتبر لازم است." }, 401);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "https://drwnfifwvyfplsiqnvlp.supabase.co";
   try {
     const authResponse = await fetch(supabaseUrl + "/auth/v1/user", {
       headers: { apikey: apiKey, Authorization: authorization },
     });
-    if (!authResponse.ok) return json({ error: "نشست ورود معتبر نیست." }, 401);
+    if (!authResponse.ok) return json(req, { error: "نشست ورود معتبر نیست." }, 401);
     const user = await authResponse.json();
     const payload = await req.json();
     const agentKey = String(payload?.agentKey || "");
     const conversationId = String(payload?.conversationId || "");
     const message = String(payload?.message || "").trim();
     if (!["ai_support", "live_kod", "edit_sorc"].includes(agentKey) || !conversationId || !message || message.length > 12000) {
-      return json({ error: "درخواست ناقص یا نامعتبر است." }, 400);
+      return json(req, { error: "درخواست ناقص یا نامعتبر است." }, 400);
     }
 
     const profileResponse = await fetch(supabaseUrl + "/rest/v1/profiles?id=eq." + encodeURIComponent(user.id) + "&select=role", {
@@ -42,7 +38,7 @@ Deno.serve(async (req: Request) => {
       });
       const accessRows = accessResponse.ok ? await accessResponse.json() : [];
       if (!Array.isArray(accessRows) || accessRows.length === 0 || accessRows[0]?.permissions?.[permissionKey] !== true) {
-        return json({ error: "این گفت‌وگوی اختصاصی فقط برای مالک و افراد تأییدشده است." }, 403);
+        return json(req, { error: "این گفت‌وگوی اختصاصی فقط برای مالک و افراد تأییدشده است." }, 403);
       }
     }
 
@@ -65,8 +61,8 @@ Deno.serve(async (req: Request) => {
         body: JSON.stringify(job),
       });
       const inserted = await insertResponse.json().catch(() => null);
-      if (!insertResponse.ok) return json({ error: "ثبت درخواست برای Edit Sorce انجام نشد.", detail: JSON.stringify(inserted).slice(0, 240) }, 502);
-      return json({
+      if (!insertResponse.ok) return json(req, { error: "ثبت درخواست برای Edit Sorce انجام نشد.", detail: JSON.stringify(inserted).slice(0, 240) }, 502);
+      return json(req, {
         answer: isOwner
           ? "درخواست مستقیم مالک ثبت و تأیید شد. اجرای واقعی تغییرات پس از اتصال عامل اجرایی GitHub فعال می‌شود؛ هنوز هیچ فایلی تغییر نکرده است."
           : "درخواست ثبت شد و تا تأیید مالک در صف انتظار می‌ماند.",
@@ -122,7 +118,7 @@ Deno.serve(async (req: Request) => {
     });
     const workerBody = await workerResponse.json().catch(() => ({}));
     if (!workerResponse.ok || workerBody?.error) {
-      return json({ error: workerBody?.error || "عامل هوشمند فعلاً پاسخ نداد.", detail: workerBody?.code || null }, workerResponse.status || 502);
+      return json(req, { error: workerBody?.error || "عامل هوشمند فعلاً پاسخ نداد.", detail: workerBody?.code || null }, workerResponse.status || 502);
     }
     let answer = String(workerBody.answer || "پاسخی دریافت نشد.");
     const createdJobs: unknown[] = [];
@@ -154,9 +150,9 @@ Deno.serve(async (req: Request) => {
       }
       answer = answer.replace(taskBlock[0], "").trim();
     }
-    return json({ answer, jobs: createdJobs, model: workerBody.model, provider: workerBody.provider, quota: workerBody.quota });
+    return json(req, { answer, jobs: createdJobs, model: workerBody.model, provider: workerBody.provider, quota: workerBody.quota });
   } catch (error) {
     console.error("VYRO owner agent bridge failed", error);
-    return json({ error: "ارتباط با عامل هوشمند برقرار نشد." }, 502);
+    return json(req, { error: "ارتباط با عامل هوشمند برقرار نشد." }, 502);
   }
 });
